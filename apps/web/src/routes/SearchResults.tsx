@@ -6,7 +6,7 @@ import { Content, Spinner, ErrorState } from '../components/ui'
 import { CHIP_STRIP_BLEED, SortChipStrip } from '../components/FilterControls'
 import { Icon } from '../components/Icon'
 import { GridView } from '../components/GridView'
-import { type GlobalSearch, type GlobalSortKey } from './globalSearch'
+import { pageToRecover, type GlobalSearch, type GlobalSortKey } from './globalSearch'
 import { useLateEntrance } from '../lib/lateEntrance'
 import { usePageMeta } from '../lib/seo'
 
@@ -84,7 +84,7 @@ export function SearchResults() {
     description: 'Search every Pokémon TCG card by name or number.',
     noindex: true,
   })
-  const { data, isLoading, error, isFetching } = useQuery({
+  const { data, isLoading, error, isFetching, isPlaceholderData } = useQuery({
     queryKey: ['globalSearch', trimmed, search.sort, search.dir, search.page],
     queryFn: ({ signal }) => {
       const p = new URLSearchParams({
@@ -106,6 +106,17 @@ export function SearchResults() {
   const cards = useMemo(() => (data?.cards ?? []).map(toCardRow), [data])
   const total = data?.pagination.total ?? 0
   const pageCount = data?.pagination.pageCount ?? 0
+
+  // A `?page=` past the end of the results (an old link, a hand-typed number)
+  // comes back empty, and used to read "No cards match" for a query with
+  // hundreds. Send it to a page that exists instead, replacing the history
+  // entry so Back does not land on the empty page again. Placeholder rows are
+  // the PREVIOUS page's and say nothing about this one.
+  const recoverTo = data && !isPlaceholderData ? pageToRecover(search.page, data.cards.length, pageCount) : null
+  useEffect(() => {
+    if (recoverTo === null) return
+    navigate({ search: { ...search, page: recoverTo } as never, replace: true, resetScroll: false })
+  }, [recoverTo])
 
   return (
     <Content cap={1165}>
@@ -164,7 +175,7 @@ export function SearchResults() {
           {isLoading && !data && <Spinner label="Searching…" />}
           {error && <ErrorState message={(error as Error).message} className={enter} />}
 
-          {data && (
+          {data && recoverTo === null && (
             <>
               <div className="mt-[20px] text-[14px] text-text-muted">
                 {total === 0

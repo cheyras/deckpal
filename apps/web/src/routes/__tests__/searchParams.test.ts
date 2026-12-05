@@ -45,3 +45,20 @@ test('list page keeps a numeric query; ?card= stays a string id', () => {
   assert.equal(validateListSearch({ card: 7 }).card, '7')
   assert.equal(validateListSearch({}).card, undefined)
 })
+
+test('pageToRecover: a page with rows, or page 1 with none, stays where it is', async () => {
+  const { pageToRecover } = await import('../globalSearch')
+  assert.equal(pageToRecover(1, 60, 4), null)
+  assert.equal(pageToRecover(4, 51, 4), null)
+  assert.equal(pageToRecover(1, 0, 0), null)
+})
+
+test('pageToRecover: an empty page past the end goes to the last page, or the first when the count is unknown', async () => {
+  const { pageToRecover } = await import('../globalSearch')
+  assert.equal(pageToRecover(999, 0, 4), 4)
+  // Today's API reports total 0 / pageCount 0 for a page past the end.
+  assert.equal(pageToRecover(999, 0, 0), 1)
+  // Never a target that is itself the empty page (that would loop).
+  assert.equal(pageToRecover(3, 0, 3), 1)
+  assert.equal(pageToRecover(2, 0, 7), 1)
+})
