@@ -1319,6 +1319,9 @@ decksRouter.get(
   }),
 );
 
+/** Most card lines one import may carry; see the check in the handler. */
+export const IMPORT_MAX_LINES = 120;
+
 // ── POST /decks/import — PTCGL or Mass Entry text → new deck ───────────────────
 // `dryRun: true` resolves the text and writes NOTHING: the import dialog asks
 // first, so a line that matches no card is shown to the reader, who fixes or
@@ -1353,6 +1356,15 @@ decksRouter.post(
       parsed = { lines, headers: [], trailerCount: null, warnings: me.warnings };
     } else {
       parsed = parsePtcgl(text);
+    }
+
+    // Each line is resolved against the catalogue one query (or more) at a
+    // time, and 20,000 characters is room for ~3,000 two-word lines: without a
+    // bound one paste could hold a function and a connection until it timed
+    // out. No deck has 120 distinct lines; an over-size list in progress does
+    // not either.
+    if (parsed.lines.length > IMPORT_MAX_LINES) {
+      throw badRequest(`decklist has too many card lines (${parsed.lines.length}; at most ${IMPORT_MAX_LINES})`);
     }
 
     const resolved = await resolveDeck(dbHandle(), parsed, format, requestedGlcType);

@@ -92,3 +92,17 @@ test('explicit GLC type checks incompatible cards and unknown type cannot be wri
   assert.equal(write.error.status, 400);
   assert.equal(write.sqls.some((sql) => /INSERT|BEGIN/i.test(sql)), false);
 });
+
+test('an import with more card lines than any deck holds is refused before any catalogue query', async () => {
+  // 20,000 characters is ~3,000 short lines, each one or more sequential queries.
+  const text = Array.from({ length: 121 }, (_, i) => `1 Wailmer SVI ${i + 1}`).join('\n');
+  const tooMany = await callImport(text, { formatCode: 'standard' });
+  assert.ok(tooMany.error instanceof ApiError, 'refused with an ApiError');
+  assert.equal((tooMany.error as ApiError).status, 400);
+  assert.match((tooMany.error as ApiError).message, /too many card lines/);
+  assert.deepEqual(tooMany.sqls, []);
+
+  // The bound is on LINES, not cards: a full-size list still goes through.
+  const fine = await callImport('60 Wailmer SVI 1', { formatCode: 'standard' });
+  assert.equal(fine.error, undefined);
+});
