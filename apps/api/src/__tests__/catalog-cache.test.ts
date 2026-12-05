@@ -272,6 +272,8 @@ describe('sets route: anonymous vs authenticated cache headers', () => {
       ],
     },
     { match: 'FROM user_set_progress WHERE user_id = $1 AND set_id = $2', rows: [] },
+    // No progress row -> the route counts the catalog baseline (set-progress-baseline.test.ts).
+    { match: 'AS complete_total', rows: [{ complete_total: '2', master_total: '2', grand_total: '2' }] },
     { match: 'AS sum_minor', rows: [] },
     { match: 'WITH counted AS', rows: [] },
   ]);

@@ -66,3 +66,27 @@ export function errorMeta(error: unknown, thing: string): PageMeta {
 export function fullTitle(title: string): string {
   return title.endsWith(`| ${SITE_NAME}`) || title === SITE_NAME ? title : `${title} | ${SITE_NAME}`
 }
+
+/**
+ * What a record page SHOWS when its read failed — `errorMeta`'s on-page twin,
+ * as props for `ErrorState`.
+ *
+ * A 404 is a link that leads nowhere, not a fault: it says so in the page's own
+ * noun ("Card not found") instead of "Something went wrong" over the API's raw
+ * "No card 'swsh9-TG30'", and offers no Retry because retrying cannot help.
+ * Anything else is passing (a timeout, a cold start, no signal), so it keeps
+ * the server's message and gets the Retry the pages never offered.
+ */
+export function errorState(
+  error: unknown,
+  thing: string,
+  retry?: () => void,
+): { title?: string; message: string; onRetry?: () => void } {
+  const status = (error as { status?: unknown } | null)?.status
+  if (status === 404) return { title: `${thing} not found`, message: 'It may have moved, or the link is wrong.' }
+  const message = (error as { message?: unknown } | null)?.message
+  return {
+    message: typeof message === 'string' && message ? message : 'Please try again.',
+    ...(retry ? { onRetry: retry } : {}),
+  }
+}
