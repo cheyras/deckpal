@@ -16,6 +16,7 @@ import { Icon } from '../components/Icon'
 import { KebabMenu } from '../components/KebabMenu'
 import { fmtUsd, fmtDate } from '../lib/format'
 import { type ListSearch, type ListSortKey, LIST_SEARCH_DEFAULTS } from './listSearch'
+import { isTypingPatch } from './searchParams'
 import { GOAL_SHORT_LABEL } from './setSearch'
 import { useLateEntrance } from '../lib/lateEntrance'
 import { applyAnswer, outcomeKnown, save, useLane, write, writeFailureText } from '../lib/writes'
@@ -106,7 +107,8 @@ export function ListDetail() {
   const qc = useQueryClient()
   const key = ['list', id] as const
 
-  const patch = (p: Partial<ListSearch>) => navigate({ search: { ...search, ...p } as never, resetScroll: false })
+  const patch = (p: Partial<ListSearch>) =>
+    navigate({ search: { ...search, ...p } as never, resetScroll: false, replace: isTypingPatch(p) })
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: key,

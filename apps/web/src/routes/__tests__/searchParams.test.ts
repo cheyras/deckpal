@@ -73,3 +73,22 @@ test('the list route strips default-valued params, so a list URL is just /lists/
   const { LIST_SEARCH_DEFAULTS } = await import('../listSearch')
   assert.ok(!('card' in LIST_SEARCH_DEFAULTS))
 })
+
+test('isTypingPatch: only a lone q change is typing', async () => {
+  const { isTypingPatch } = await import('../searchParams')
+  assert.equal(isTypingPatch({ q: 'pika' }), true)
+  assert.equal(isTypingPatch({ q: '' }), true)
+  assert.equal(isTypingPatch({ q: 'pika', sort: 'name' }), false)
+  assert.equal(isTypingPatch({ sort: 'name' }), false)
+  assert.equal(isTypingPatch({ page: 2 }), false)
+  assert.equal(isTypingPatch({}), false)
+})
+
+test('the set, list and search pages replace the history entry while the box is typed in', async () => {
+  const fs = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+  for (const page of ['SetDetail', 'ListDetail', 'SearchResults']) {
+    const src = fs.readFileSync(fileURLToPath(new URL(`../${page}.tsx`, import.meta.url)), 'utf8')
+    assert.ok(src.includes('replace: isTypingPatch(p)'), `${page} must not push a history entry per typing pause`)
+  }
+})

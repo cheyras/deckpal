@@ -25,3 +25,13 @@ export function text(v: unknown, dflt: string): string {
   if (typeof v === 'boolean') return String(v)
   return dflt
 }
+
+// Typing in a page's search box updates the URL on every pause. As a PUSH each
+// pause became a history entry, so Back after typing "pikachu" walked through
+// "pika" and "pik" before it left the page. A patch that only changes `q` is
+// the box being typed in, and replaces the entry instead; a sort, filter, view
+// or page change is still a step you can go Back from.
+export function isTypingPatch(patch: object): boolean {
+  const keys = Object.keys(patch)
+  return keys.length === 1 && keys[0] === 'q'
+}

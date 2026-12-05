@@ -22,6 +22,7 @@ import {
   type DeckeRevealDetail,
   type DeckeRevealMissDetail,
 } from '../character/host/uiTools'
+import { isTypingPatch } from './searchParams'
 import { useLateEntrance } from '../lib/lateEntrance'
 
 /**
@@ -146,7 +147,7 @@ export function SetDetail() {
   const patch = (p: Partial<CardSearch>) => {
     const next: CardSearch = { ...search, ...p }
     if (p.sort || p.own || p.goal || p.q !== undefined) next.page = 1
-    navigate({ search: next as never, resetScroll: false })
+    navigate({ search: next as never, resetScroll: false, replace: isTypingPatch(p) })
   }
 
   // Fetch the whole set once per (set, goal, sort, dir, q) with own=all. The

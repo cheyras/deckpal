@@ -7,6 +7,7 @@ import { CHIP_STRIP_BLEED, SortChipStrip } from '../components/FilterControls'
 import { Icon } from '../components/Icon'
 import { GridView } from '../components/GridView'
 import { pageToRecover, type GlobalSearch, type GlobalSortKey } from './globalSearch'
+import { isTypingPatch } from './searchParams'
 import { useLateEntrance } from '../lib/lateEntrance'
 import { usePageMeta } from '../lib/seo'
 
@@ -62,7 +63,7 @@ export function SearchResults() {
   const patch = (p: Partial<GlobalSearch>) => {
     const next: GlobalSearch = { ...search, ...p }
     if (p.q !== undefined || p.sort || p.dir) next.page = 1
-    navigate({ search: next as never, resetScroll: false })
+    navigate({ search: next as never, resetScroll: false, replace: isTypingPatch(p) })
   }
 
   // Local input state so typing stays responsive; the URL is the source of
