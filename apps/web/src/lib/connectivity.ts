@@ -58,3 +58,51 @@ export function shouldProbeOnFocus(last: { outcome: ProbeOutcome; at: number } |
 export function offlineRetryDelay(attempt: number, base = 5000, cap = 60_000): number {
   return Math.min(cap, base * 2 ** Math.max(0, attempt))
 }
+
+// ── ONE ANSWER PER PAGE, NOT PER MOUNT (2026-12-05) ─────────────────────────
+//
+// The hook that asks lives in AppShell's PwaUi, and AppShell is not mounted
+// once per page. Crossing the public/private boundary (`/series` → `/decks`)
+// swaps `<AppShell>` for `<AuthGuard><AppShell>` in RootComponent; a chromeless
+// page (`/auth`, `/`) has no shell at all; and the shell is keyed on the
+// signed-in identity, so a load that resolves the session ('' → the user)
+// mounts it a second time. Each mount used to start with no answer and probe.
+// Measured on deckpal.app, signed out: /series → /auth → /series → /features →
+// /pokedex → /auth → /search made four `GET /api/me` 401s in 21 s, one per
+// return to a shelled page. Not a loop, but the same question asked again
+// seconds after it was answered. So the answer and the probe in flight belong
+// to the page: a mount asks only when a focus would (`shouldProbeOnFocus`), and
+// a mount that finds a probe in flight waits on that one.
+
+export interface ProbeState {
+  /** Start a probe. Resolves to its outcome, or `null` if a newer probe started
+   *  while it ran (flap protection: only the LATEST answer lands). */
+  run(): Promise<ProbeOutcome | null>
+  /** Should a mount or a focus ask now? (`shouldProbeOnFocus` over this page's answer.) */
+  shouldAsk(now: number): boolean
+  /** The probe in flight, if any. */
+  inFlight(): Promise<ProbeOutcome | null> | null
+}
+
+export function createProbeState(probe: () => Promise<ProbeOutcome>): ProbeState {
+  let generation = 0
+  let inFlight: Promise<ProbeOutcome | null> | null = null
+  let last: { outcome: ProbeOutcome; at: number } | null = null
+  return {
+    run() {
+      const gen = ++generation
+      if (getConnectivity() !== 'offline') setConnectivity('pending')
+      const request = probe().then((outcome) => {
+        if (gen !== generation) return null // superseded by a newer check
+        inFlight = null
+        last = { outcome, at: Date.now() }
+        setConnectivity(outcome)
+        return outcome
+      })
+      inFlight = request
+      return request
+    },
+    shouldAsk: (now) => shouldProbeOnFocus(last, inFlight !== null, now),
+    inFlight: () => inFlight,
+  }
+}
