@@ -47,7 +47,10 @@ tab character, `/\t/evil.example`, survived a hand-written prefix-check
 blocklist, since the WHATWG URL parser's own tab-stripping turns it into a
 cross-origin redirect after a real sign-in). It returns the parsed
 `pathname + search + hash`, never the raw string, so nothing downstream can
-diverge from what was validated.
+diverge from what was validated. It also refuses the sign-in surfaces themselves
+(`/auth`, `/auth/reset`, `/signed-out`, judged on the resolved pathname;
+2026-12-05): `/signed-out` clears any session it finds, so a link to
+`/auth?next=/signed-out` used to sign a visitor in and straight back out.
 
 **Authorization:** Row-Level Security (RLS) policies on every table. Catalog
 data is world-readable. Per-user data (collection, decks, lists, battle logs)
