@@ -22,9 +22,15 @@ import { buildWeb, serve, contextFor } from './support.mjs'
 import { adminFixture } from './admin.mjs'
 
 const FAKE_USER_ID = '10000000-0000-4000-8000-000000000002'
+const REFUSED_PASSWORD = 'fixture-password-refused'
 
 function authTokenResponse(req) {
   if (req.method !== 'POST') return null
+  // The one refusal this responder knows, in GoTrue's own shape, so the form's
+  // failure path can be exercised: where does keyboard focus end up?
+  if (req.body?.password === REFUSED_PASSWORD) {
+    return { status: 400, body: { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' } }
+  }
   const now = Math.floor(Date.now() / 1000)
   // No credential check by design — this is a fixture authorization server,
   // not a real one. Whether the FORM validates empty/malformed input is
@@ -93,6 +99,26 @@ export async function checkAuthReturn(browser, dist, out) {
           width + 'px: must not land on Sign Up')
         // The heading names the actual gated destination once `next` is known.
         await page.getByRole('heading', { name: 'Sign in to see your lists', exact: true }).waitFor()
+
+        // A failed submit must leave keyboard focus somewhere useful. Empty:
+        // on the first invalid field, so its label and message are read out
+        // together. Refused by the server: back in the form, not on <body> —
+        // the fields are disabled while the request is out, and a browser
+        // drops focus from a control the moment it is disabled.
+        const focused = () => page.evaluate(() => {
+          const el = document.activeElement
+          return el?.tagName === 'INPUT' ? el.labels?.[0]?.textContent ?? 'unlabelled input' : el?.tagName ?? 'nothing'
+        })
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+        await page.getByText('Enter your email address.').waitFor()
+        assert.equal(await focused(), 'Email', width + 'px: an empty submit must focus the first invalid field')
+        await page.getByLabel('Email', { exact: true }).fill('fixture@example.invalid')
+        await page.getByLabel('Password', { exact: true }).fill(REFUSED_PASSWORD)
+        await page.keyboard.press('Enter')
+        await page.getByRole('alert').filter({ hasText: "don't match an account" }).waitFor()
+        await page.getByLabel('Password', { exact: true }).and(page.locator(':enabled')).waitFor()
+        assert.equal(await focused(), 'Password', width + 'px: a refused sign-in must hand focus back to the form')
+        results.push({ case: 'failed-submit-keeps-focus-in-form', width })
 
         await page.getByLabel('Email', { exact: true }).fill('fixture@example.invalid')
         await page.getByLabel('Password', { exact: true }).fill('fixture-password-not-real')
