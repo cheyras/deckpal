@@ -1,7 +1,7 @@
 /**
  * THE ENERGY BENCH BY ERA CLASS (2026-12-05 scanner round, WI-5c): one or more
  * bench run JSONs over `energy-synth`, split by the era class of the TRUTH
- * printing's set (`energy-eras.json`, WI-5a), corrected by eye where the
+ * printing's set (`energy-eras.data.json`, WI-5a), corrected by eye where the
  * audit's `byEye` says so (class X: the deployed art is a placeholder).
  *
  *   node --import tsx scripts/scan-bench/by-era.ts <run.json> [<run.json> ...]
@@ -23,7 +23,7 @@ interface Row {
   openRight?: boolean | null
 }
 
-const eras = JSON.parse(fs.readFileSync(new URL('./energy-eras.json', import.meta.url), 'utf8')) as {
+const eras = JSON.parse(fs.readFileSync(new URL('./energy-eras.data.json', import.meta.url), 'utf8')) as {
   cards: Record<string, { class: 'A' | 'B' | 'C'; eye?: 'A' | 'B' | 'C' | 'X' | null; type: string }>
 }
 /** The class after the by-eye spot check (`byEye`), else the OCR's. X: placeholder art. */

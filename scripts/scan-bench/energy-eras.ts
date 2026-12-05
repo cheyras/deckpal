@@ -4,7 +4,7 @@
  * (`ocr.ts readCard`, the device's own pipeline) off the catalogue's
  * high-resolution art, then classed per set.
  *
- *   node --import tsx scripts/scan-bench/energy-eras.ts <art-high-dir> [--out scripts/scan-bench/energy-eras.json]
+ *   node --import tsx scripts/scan-bench/energy-eras.ts <art-high-dir> [--out scripts/scan-bench/energy-eras.data.json]
  *
  * `<art-high-dir>` holds `<cardId>.webp`, the deployed
  * `/deckpal/images/en/<serie>/<set>/<n>/high.webp` (never in git). Each art is
@@ -30,7 +30,7 @@ import { readCard } from './ocr.js'
 const artDir = process.argv[2]
 if (!artDir) throw new Error('usage: energy-eras.ts <art-high-dir> [--out file]')
 const outIdx = process.argv.indexOf('--out')
-const OUT = outIdx > 0 ? process.argv[outIdx + 1]! : path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), 'energy-eras.json')
+const OUT = outIdx > 0 ? process.argv[outIdx + 1]! : path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/, '$1')), 'energy-eras.data.json')
 
 const families = JSON.parse(
   fs.readFileSync(new URL('../../apps/api/src/scan/data/art-families.json', import.meta.url), 'utf8'),
@@ -100,7 +100,7 @@ const out = {
   bareNumberSets: [...bareSets].sort(),
   counts: { cards: cards.length, sets: sets.size, ...byClass },
   sets: setClass,
-  // A re-run keeps the by-eye corrections (energy-eras.json byEye / eye).
+  // A re-run keeps the by-eye corrections (energy-eras.data.json byEye / eye).
   byEye: prior?.byEye ?? ({} as Record<string, string>),
   cards: Object.fromEntries(cards.map((c) => [c.cardId, { class: setClass[c.setId]!.class, eye: eyeOf(c.cardId, c.setId), type: c.type, read: c.read }])),
 }

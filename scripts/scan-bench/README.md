@@ -180,7 +180,7 @@ read the way the scanner reads it, and reported by what its strip prints
 $PY -I scripts/scan-bench/synth.py <art-high> $S energy-synth --variants 5 --seed 1205
 SCAN_BENCH_DIR=$S $PY -I scripts/scan-bench/embed.py queries ...   # and score, as above
 # the era audit: the SHIPPING OCR on each printing's art, classed per set
-node --import tsx scripts/scan-bench/energy-eras.ts <art-high> --out scripts/scan-bench/energy-eras.json
+node --import tsx scripts/scan-bench/energy-eras.ts <art-high> --out scripts/scan-bench/energy-eras.data.json
 SCAN_BENCH_DIR=$S node --import tsx scripts/scan-bench/bench.ts --datasets energy-synth --label <name> --out <dir>
 node --import tsx scripts/scan-bench/by-era.ts <dir>/<name>.json [<dir>/<other>.json ...]
 ```

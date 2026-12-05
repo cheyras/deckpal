@@ -53,7 +53,7 @@ Precision over recall stays the rule: nothing here may add a WRONG confident ans
   | C (no number) | 65 | 0 → 0 | 0 → 0 | 65 | 65 → 0 |
   | X (placeholder art) | 240 | 0 → 0 | 0 → 0 | 0 | 240 → 240 |
 
-- The energy-synth dataset, the era audit (`energy-eras.json`) and the per-class table are WI-5a/5c. See `scripts/scan-bench/README.md`.
+- The energy-synth dataset, the era audit (`energy-eras.data.json`) and the per-class table are WI-5a/5c. See `scripts/scan-bench/README.md`.
 - **Two more narrowings, both from energy-synth:**
   - **The hash may not name a card alone when a basic energy is among its next four matches** (`artFamilies.ts hashMayNameAlone`, the `/scan` route). A special energy is printed on the basic energies' template: the hash named Therapeutic Energy at distance 6 for a MEE Basic Grass Energy whose picture the vector was sure of. The resolve leg decides those now. Real crops and White Flare are unchanged by it.
   - **An open energy family is listed whole** (`resolve.ts familyList`), up to 50 printings (Fighting). Cards outside the family only fill up to the old 25. Cut at 25, the list left the truth out of 383 of 1241 named rows.
