@@ -63,7 +63,7 @@ import {
   withTimeout,
 } from '../scan/ui/deadline'
 import { toScanBytes } from '../scan/ui/uploadNormalize'
-import { canonicalSquareMap, framePointToCss, quadPose } from '../scan/ui/coords'
+import { cameraSlotHeight, canonicalSquareMap, framePointToCss, quadPose, SCAN_LIST_FLOOR_PX, SCAN_TITLE_PX, SCAN_TOOLBAR_PX } from '../scan/ui/coords'
 import { DURATION } from '../scan/ui/motion'
 import type { FeedEntry, FeedVariant, StackItem } from '../scan/ui/types'
 import type { Quad } from '../scan/engine/contract'
@@ -215,6 +215,21 @@ export function Scan() {
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const stageWrapRef = useRef<HTMLDivElement>(null)
+  /** The scan column under the app header (the title row and the stage), measured: cameraSlotHeight's input. */
+  const [stageSize, setStageSize] = useState<{ w: number; h: number } | null>(null)
+  useEffect(() => {
+    const el = stageWrapRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      const w = Math.round(el.clientWidth)
+      const h = Math.round(el.clientHeight)
+      setStageSize((prev) => (prev && prev.w === w && prev.h === h ? prev : { w, h }))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [step])
   const flyLayerRef = useRef<HTMLDivElement>(null)
   const cameraBoxRef = useRef({ width: 0, height: 0 })
   const frameSizeRef = useRef({ width: 0, height: 0 })
@@ -2104,6 +2119,30 @@ export function Scan() {
   // file picker for a permission the reader might simply re-grant.
   const showCamera = supportsCamera && camState !== 'unavailable'
   const showVoice = voiceFeature && voice.supported && showCamera
+  // THE CAMERA FILLS THE PHONE'S WIDTH (2026-12-05, coords.ts cameraSlotHeight).
+  // Null off portrait, with the bin expanded, or before the stage is measured:
+  // the flex split as before.
+  // The "Scan" title row folds away on the scan step only when the square
+  // would otherwise fall short of the column's width (a short phone: 390×664);
+  // its help button joins the capture bar. `stageSize` is measured under the
+  // title row, so add it back before asking.
+  const [titleFolded, setTitleFolded] = useState(false)
+  const unfoldedH = stageSize ? stageSize.h - (titleFolded ? SCAN_TITLE_PX : 0) : 0
+  const foldTitle =
+    step === 'scan' && showCamera && !!stageSize && (cameraSlotHeight(stageSize.w, unfoldedH) ?? Infinity) < stageSize.w
+  useEffect(() => setTitleFolded(foldTitle), [foldTitle])
+  const cameraSlotH = step === 'scan' && !binExpanded && showCamera && stageSize ? cameraSlotHeight(stageSize.w, stageSize.h) : null
+
+  const helpButton = (
+    <button
+      type="button"
+      onClick={() => setHelpOpen(true)}
+      aria-label="How scanning works"
+      className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-icon-default hover:bg-surface-tertiary hover:text-icon-hover"
+    >
+      <HelpIcon size={18} />
+    </button>
+  )
 
   return (
     // Fixed against AppShell's own published offsets — see the file header
@@ -2115,19 +2154,14 @@ export function Scan() {
       style={{ top: 'var(--app-header-h, 64px)', left: 'var(--app-sidebar-w, 0px)' }}
     >
       {/* ── minimal title bar: icon + name + help ── */}
-      <div className="flex h-[46px] shrink-0 items-center gap-[8px] border-b border-divider-subtle bg-surface-secondary px-[14px]">
-        <Icon name="camera" size={18} className="text-action-primary" />
-        <span className="text-[14px] font-bold text-text-primary">Scan</span>
-        <div className="flex-1" />
-        <button
-          type="button"
-          onClick={() => setHelpOpen(true)}
-          aria-label="How scanning works"
-          className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-icon-default hover:bg-surface-tertiary hover:text-icon-hover"
-        >
-          <HelpIcon size={18} />
-        </button>
-      </div>
+      {!foldTitle && (
+        <div data-scan-title-bar style={{ height: SCAN_TITLE_PX }} className="flex shrink-0 items-center gap-[8px] border-b border-divider-subtle bg-surface-secondary px-[14px]">
+          <Icon name="camera" size={18} className="text-action-primary" />
+          <span className="text-[14px] font-bold text-text-primary">Scan</span>
+          <div className="flex-1" />
+          {helpButton}
+        </div>
+      )}
 
       <div ref={stageWrapRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {step === 'scan' ? (
@@ -2142,7 +2176,11 @@ export function Scan() {
               // still running behind it. CSS-hiding keeps the element (and
               // the binding) alive across every expand/collapse.
             }
-            <div className={`flex min-h-[180px] flex-[3] flex-col overflow-hidden ${binExpanded ? 'hidden' : ''}`}>
+            <div
+              data-scan-camera-wrap
+              className={`flex flex-col overflow-hidden ${cameraSlotH != null ? '' : 'min-h-[180px] flex-[3]'} ${binExpanded ? 'hidden' : ''}`}
+              style={cameraSlotH != null ? { flex: '0 0 auto', height: cameraSlotH + SCAN_TOOLBAR_PX } : undefined}
+            >
                 {showCamera ? (
                   <>
                     <CameraStage
@@ -2186,6 +2224,7 @@ export function Scan() {
                         {engineStatus === 'ready' && !engineState && 'Warming up…'}
                       </span>
                       {showVoice && <VoiceToggle voice={voice} onRequestStart={requestVoice} />}
+                      {foldTitle && helpButton}
                     </div>
                   </>
                 ) : (
@@ -2206,8 +2245,11 @@ export function Scan() {
               className={
                 binExpanded
                   ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
-                  : 'flex min-h-[140px] flex-[2] flex-col overflow-hidden border-t border-divider-subtle'
+                  : cameraSlotH != null
+                    ? 'flex flex-1 basis-0 flex-col overflow-hidden border-t border-divider-subtle'
+                    : 'flex min-h-[140px] flex-[2] flex-col overflow-hidden border-t border-divider-subtle'
               }
+              style={!binExpanded && cameraSlotH != null ? { minHeight: SCAN_LIST_FLOOR_PX } : undefined}
             >
               <VerifyFeed
                 entries={binView}

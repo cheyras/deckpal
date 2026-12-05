@@ -31,6 +31,38 @@ export function squareSide(slotW: number, slotH: number): number {
   return Math.floor(Math.min(slotW, slotH))
 }
 
+/** The capture bar under the camera (Capture, engine status, voice, help). */
+export const SCAN_TOOLBAR_PX = 44
+/** The scan screen's "Scan" title row; folded away when the square needs it. */
+export const SCAN_TITLE_PX = 46
+/**
+ * The least of the review list that stays on screen under a full-width camera:
+ * its header and one whole row (2026-12-05), so the newest scan is seen to
+ * land (the list always goes to its top when one does).
+ */
+export const SCAN_LIST_FLOOR_PX = 160
+
+/**
+ * THE CAMERA FILLS THE PHONE'S WIDTH (owner ruling 2026-12-05: "I want the …
+ * square viewport to be scaled up … to fill the sides").
+ *
+ * The camera slot's height for a scan column of `colW`×`colH` (the stage under
+ * the app header), or null where the column is not portrait (desktop and
+ * landscape keep the flex split and `squareSide`'s min(w, h) square).
+ *
+ * In portrait the slot is as tall as the column is wide, so `squareSide` makes
+ * the box exactly the column's width: no side bars, the square uncropped, the
+ * engine and reticle untouched. If the list floor would not fit under that,
+ * the slot gives the list its floor and the square narrows (bars come back).
+ *
+ * THIS IS THE ONE PLACE TO CAP THE CAMERA. A cap ("at most N px", "at most X%
+ * of the column") is a change to this function only.
+ */
+export function cameraSlotHeight(colW: number, colH: number, listFloor = SCAN_LIST_FLOOR_PX, toolbar = SCAN_TOOLBAR_PX): number | null {
+  if (!(colW > 0) || !(colH > 0) || colW >= colH) return null
+  return Math.max(0, Math.floor(Math.min(colW, colH - toolbar - listFloor)))
+}
+
 export interface CoverMap {
   scale: number
   originX: number

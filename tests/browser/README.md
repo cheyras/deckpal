@@ -163,6 +163,18 @@ so `change` fires only on a real change) clears "pick a printing". It checks
 that at 1280×800 too, with the launcher against the last row.
 `SCAN_LIST_BEFORE=1` measures without asserting, for a before/after.
 
+## Scanner layout
+
+`tests/browser/scanLayout.mts` (suite `scan-layout-proof`) mounts the real
+/scan route under a memory router (`scanLayoutFixture.tsx`, no account, every
+API call a 401) with Chromium's fake camera at 390×844, 428×926, 428×781 and
+390×664 (the last two are real Safari heights) and 1280×800. On the phones it
+asserts the camera square spans the screen (no side bars), at least one full
+list row fits under it, and the longest status lines are not clipped. On
+desktop it asserts the old flex split. The engine's model assets do not load
+under this server; only the layout is measured
+(decision 2026-12-05 "Scanner camera fills the phone's width").
+
 ## Battles tab: in-person games, archetypes, reviews, digests
 
 `tests/browser/battlesV2.mjs` mounts the deck page's real `BattlesTab`
