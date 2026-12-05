@@ -47,7 +47,7 @@ import { SignedOut } from './routes/auth/SignedOut'
 import { validateGlobalSearch, GLOBAL_SEARCH_DEFAULTS } from './routes/globalSearch'
 import { validateDexSearch, DEX_SEARCH_DEFAULTS, type DexSearch } from './routes/dexSearch'
 import { validateCardSearch } from './routes/setSearch'
-import { validateListSearch } from './routes/listSearch'
+import { validateListSearch, LIST_SEARCH_DEFAULTS } from './routes/listSearch'
 import { validateDeckSearch, DECK_SEARCH_DEFAULTS } from './routes/deckSearch'
 import { DevBackendRibbon } from './components/DevBackendRibbon'
 import { deckeEntitled, onDeckeEntitlementChange } from './character/host/entitlement'
@@ -422,6 +422,10 @@ const listDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/lists/$id',
   validateSearch: validateListSearch,
+  // Default-valued params stay OUT of the URL, as on the set page. Without
+  // this every list link read /lists/<id>?sort=custom&dir=asc&view=grid&own=all&q=
+  // — in the address bar, in a copied link, and in the sign-in `next`.
+  search: { middlewares: [stripSearchParams(LIST_SEARCH_DEFAULTS)] },
   component: ListDetail,
 })
 

@@ -62,3 +62,14 @@ test('pageToRecover: an empty page past the end goes to the last page, or the fi
   assert.equal(pageToRecover(3, 0, 3), 1)
   assert.equal(pageToRecover(2, 0, 7), 1)
 })
+
+test('the list route strips default-valued params, so a list URL is just /lists/<id>', async () => {
+  const fs = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+  const main = fs.readFileSync(fileURLToPath(new URL('../../main.tsx', import.meta.url)), 'utf8')
+  const route = /const listDetailRoute = createRoute\(\{[\s\S]*?\n\}\)/.exec(main)?.[0] ?? ''
+  assert.match(route, /stripSearchParams\(LIST_SEARCH_DEFAULTS\)/)
+  // `card` is the open sheet, never a default: it must survive the strip.
+  const { LIST_SEARCH_DEFAULTS } = await import('../listSearch')
+  assert.ok(!('card' in LIST_SEARCH_DEFAULTS))
+})
