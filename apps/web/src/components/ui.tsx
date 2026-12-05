@@ -229,10 +229,13 @@ export function Spinner({
 }
 
 export function ErrorState({
+  title = 'Something went wrong',
   message,
   className = '',
   onRetry,
 }: {
+  /** The headline. A page that knows better ("Card not found") says so. */
+  title?: string
   message: string
   className?: string
   /** Optional Retry action. Omit it and this renders exactly as before. */
@@ -240,7 +243,7 @@ export function ErrorState({
 }) {
   return (
     <div className={`flex flex-col items-center justify-center gap-[8px] py-[80px] text-center ${className}`}>
-      <div className="text-[24px] font-bold text-text-primary">Something went wrong</div>
+      <div className="text-[24px] font-bold text-text-primary">{title}</div>
       <div className="text-[14px] text-text-muted">{message}</div>
       {onRetry && (
         <Button variant="secondary" size="sm" className="mt-[4px]" onClick={onRetry}>

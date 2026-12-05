@@ -3,6 +3,7 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { Link, useParams } from '@tanstack/react-router'
 import { api, type CardDetailResponse, type ValueRange, type Variant } from '../lib/api'
 import { catalogPath, errorMeta, usePageMeta, type PageMeta } from '../lib/seo'
+import { errorState } from '../lib/siteMeta'
 import { Content, Spinner, ErrorState, BackPill, Tabs } from '../components/ui'
 import { SetSymbolTile } from '../components/SetSymbolTile'
 import { CardImage } from '../components/CardImage'
@@ -593,7 +594,7 @@ function CardDetailBody({
   const [tab, setTab] = useState(deckSlot ? DECK_TAB.key : 'Card')
   const [showAdditional, setShowAdditional] = useState(false)
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['card', cardId],
     queryFn: ({ signal }) => api.card(cardId, signal),
   })
@@ -663,7 +664,7 @@ function CardDetailBody({
       )}
 
       {isLoading && <CardDetailPlaceholder />}
-      {error && <ErrorState message={(error as Error).message} className={enter} />}
+      {error && <ErrorState {...errorState(error, 'Card', () => void refetch())} className={enter} />}
 
       {data && (
         <div className={`relative ${enter}`}>
