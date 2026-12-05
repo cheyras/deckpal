@@ -1,3 +1,4 @@
+import { usePageMeta } from '../../lib/seo'
 import { useEffect, useState } from 'react'
 import { Link, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -39,6 +40,7 @@ function BuyPack({ pack, debt, close }: { pack: CreditPack; debt: number; close:
   return <Sheet title="Buy AI credits" onClose={() => { if (!busy) close() }}><div className="space-y-[16px]"><h3 className="text-[22px] font-semibold text-text-primary">{pack.name}</h3><p className="text-text-body">{pack.credits.toLocaleString()} credits for {dollars(pack.priceCents)}</p><p className="text-[14px] text-text-muted">Continue to secure hosted checkout. Credits appear only after payment is verified.</p>{debt > 0 && <p className="text-[14px] text-text-body">{Math.min(debt, pack.credits)} credits will repay your refund debt. This purchase adds {Math.max(0, pack.credits - debt)} spendable credits.</p>}{error && <FormAlert kind="error">{error}</FormAlert>}<Button loading={busy} onClick={() => void buy()}>Continue to checkout</Button></div></Sheet>
 }
 export function Credits() {
+  usePageMeta({ title: 'AI credits', noindex: true })
   const wallet = useWallet(), access = useAccess(), client = useQueryClient()
   const [offset, setOffset] = useState(0), [pack, setPack] = useState<CreditPack | null>(null)
   const search = useSearch({ strict: false }) as { order?: string; checkout?: string; cancelled?: string }
