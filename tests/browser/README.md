@@ -156,7 +156,11 @@ on a row still sliding into place removes nothing while a settled one does,
 that Undo restores the row in place, that no swipe moves the document behind
 the screen, that the bin does not follow a new scan under a finger, that the
 launcher covers neither the primary button nor the last row, the count chip's
-copy, and that window focus does not re-fire the reachability probe.
+copy, and that window focus does not re-fire the reachability probe. It also
+checks that a row's printing select shows nothing as chosen until the reader
+picks, and that choosing the primary printing (typed into the focused select,
+so `change` fires only on a real change) clears "pick a printing". It checks
+that at 1280×800 too, with the launcher against the last row.
 `SCAN_LIST_BEFORE=1` measures without asserting, for a before/after.
 
 ## Battles tab: in-person games, archetypes, reviews, digests

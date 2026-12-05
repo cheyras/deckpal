@@ -6,7 +6,7 @@
 // the re-asks while offline back off.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FOCUS_RECHECK_MS, offlineRetryDelay, shouldProbeOnFocus } from '../connectivity'
+import { FOCUS_RECHECK_MS, createProbeState, getConnectivity, offlineRetryDelay, shouldProbeOnFocus } from '../connectivity'
 
 test('a focus right after a reachable answer does not probe again', () => {
   assert.equal(shouldProbeOnFocus({ outcome: 'settled', at: 1_000 }, false, 1_000 + 500), false)
@@ -30,4 +30,36 @@ test('never a second probe while one is in flight', () => {
 
 test('offline re-probes back off from the old 5s to a minute', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map((n) => offlineRetryDelay(n)), [5000, 10000, 20000, 40000, 60000, 60000, 60000])
+})
+
+// One answer per page (2026-12-05): the hook's shell remounts on navigation and
+// on the session resolving, and each mount used to probe afresh.
+test('a remount right after an answer does not probe again; one in flight is shared', async () => {
+  let probes = 0
+  let release: (o: 'settled') => void = () => {}
+  const state = createProbeState(() => { probes += 1; return new Promise((r) => { release = r }) })
+  assert.equal(state.shouldAsk(Date.now()), true, 'a fresh page asks')
+  const first = state.run()
+  // A second mount while the first probe is out: no new probe, it waits on this one.
+  assert.equal(state.shouldAsk(Date.now()), false)
+  assert.equal(state.inFlight(), first)
+  release('settled')
+  assert.equal(await first, 'settled')
+  assert.equal(state.inFlight(), null)
+  // A mount seconds later (back from /auth to /series) does not ask.
+  assert.equal(state.shouldAsk(Date.now() + 5_000), false)
+  assert.equal(state.shouldAsk(Date.now() + FOCUS_RECHECK_MS + 1), true, 'a stale answer is asked again')
+  assert.equal(probes, 1)
+})
+
+test('only the latest of overlapping probes lands', async () => {
+  const resolvers: ((o: 'settled' | 'errored') => void)[] = []
+  const state = createProbeState(() => new Promise((r) => { resolvers.push(r) }))
+  const older = state.run()
+  const newer = state.run()
+  resolvers[1]!('settled')
+  resolvers[0]!('errored')
+  assert.equal(await newer, 'settled')
+  assert.equal(await older, null, 'superseded')
+  assert.equal(getConnectivity(), 'online')
 })

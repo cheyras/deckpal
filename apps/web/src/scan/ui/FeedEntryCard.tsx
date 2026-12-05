@@ -381,13 +381,24 @@ export function FeedEntryCard({
                 intrinsic min-content width is its longest option, and printing
                 names are long enough to push this row past the viewport. It
                 shrinks now, and the label beside it wraps under rather than
-                widening the row. */}
+                widening the row.
+
+                NOTHING IS SHOWN AS CHOSEN until the reader chooses (2026-12-05).
+                The select used to sit on the primary printing, and a `<select>`
+                fires no change event when the option tapped is the one already
+                showing — so a reader holding a Normal copy, the commonest
+                printing there is, tapped "Normal" and the row stayed orange.
+                The placeholder makes every printing, the primary included, a
+                real pick. */}
             <select
-              value={entry.variantId ?? ''}
+              value=""
               aria-label={`Printing of ${entry.name}`}
               onChange={(ev) => onVariantChange(entry.id, Number(ev.target.value))}
               className="h-[26px] min-w-0 max-w-full truncate rounded-full border border-warning/60 bg-surface-primary px-[8px] text-[12px] text-text-body"
             >
+              <option value="" disabled>
+                Which printing?
+              </option>
               {entry.variants.map((v) => (
                 <option key={v.variantId} value={v.variantId}>
                   {v.displayName}
