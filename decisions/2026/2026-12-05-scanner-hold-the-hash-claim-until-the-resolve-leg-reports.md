@@ -1,14 +1,14 @@
 ---
 date: "2026-12-05"
 title: "Scanner: hold the hash claim until the resolve leg reports"
-decided_by: "PENDING OWNER DECISION (drafted by Claude Opus 5.5 on behalf of @cheyras)"
+decided_by: "@cheyras (Option 1, keep it off: 12-05 scanner round plan; drafted by Claude Opus 5.5 on behalf of @cheyras)"
 areas: ["scanner"]
 supersedes: []
 ---
 ## 2026-12-05 — Scanner: hold the hash claim until the resolve leg reports
-**Decided by:** PENDING OWNER DECISION. Drafted by Claude Opus 5.5 on behalf of @cheyras. The flag ships OFF, so nothing changes until the owner chooses.
+**Decided by:** @cheyras, through the 2026-12-05 scanner round plan: **Option 1, keep it off; the flag and the bench's hash-first line stay.** Drafted by Claude Opus 5.5 on behalf of @cheyras. The owner confirms it at the round's PR review. No code changes: the flag ships `false`.
 
-**Decision (proposed, not taken):** `HOLD_HASH_CLAIM` in `apps/web/src/scan/ui/identity.ts` chooses between two behaviours. It defaults to `false`, which is today's behaviour.
+**Decision:** keep `HOLD_HASH_CLAIM` off. As originally proposed: `HOLD_HASH_CLAIM` in `apps/web/src/scan/ui/identity.ts` chooses between two behaviours. It defaults to `false`, which is today's behaviour.
 
 - **Off (today).** The tie-gated dHash names a card on its own (distance at most `PHASH_SOLO_MAX` = 7, and `TIE_MARGIN` clear). The capture then settles at once and lands in the review list under the hash's name. If the resolve leg (vector + OCR + `/scan/resolve`) later confidently names a different card, `Scan.tsx`'s late correction (`narrowedIdentity` → `feed.resolveRow`) swaps the row.
 - **On.** The hash's claim is held (`IdentityState.heldClaim`). The capture stays `pending` on the camera, and the pill reads "Scanned ✓ identifying…", until the resolve leg reports. It then settles once, with the name today's late correction would have left on the row:
