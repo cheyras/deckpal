@@ -169,6 +169,41 @@ themselves to the summary (number pair and set code, right / wrong / none,
 before and after the vote). Real consecutive frames come from the video replay
 (`video/README.md`, `--rereads` and `strip_vote.ts`).
 
+## Basic energies by era (`energy-eras.ts`, `energy-synth`, `by-era.ts`)
+
+Every basic energy printing (330, `energy-types.json`) as a synthetic dataset,
+read the way the scanner reads it, and reported by what its strip prints
+(2026-12-05, WI-5):
+
+```bash
+# the art: the deployed high.webp of each printing, public GET only (never in git)
+$PY -I scripts/scan-bench/synth.py <art-high> $S energy-synth --variants 5 --seed 1205
+SCAN_BENCH_DIR=$S $PY -I scripts/scan-bench/embed.py queries ...   # and score, as above
+# the era audit: the SHIPPING OCR on each printing's art, classed per set
+node --import tsx scripts/scan-bench/energy-eras.ts <art-high> --out scripts/scan-bench/energy-eras.json
+SCAN_BENCH_DIR=$S node --import tsx scripts/scan-bench/bench.ts --datasets energy-synth --label <name> --out <dir>
+node --import tsx scripts/scan-bench/by-era.ts <dir>/<name>.json [<dir>/<other>.json ...]
+```
+
+Classes (bench stratification only, nothing at runtime reads them):
+- **A**: set code plus a bare number (`MEE EN 004`, SVE).
+- **B**: a number pair.
+- **C**: no collector number printed (Sun & Moon basics, My First Battle).
+- **X**: the deployed art is a placeholder (48 trainer-kit printings), so the
+  row is not a fair test.
+
+The OCR misses small strips on the catalogue art, so `byEye` in the JSON holds
+the spot-check corrections. A re-run keeps them, and `by-era.ts` applies them.
+After the check: A 40, B 229, C 13, X 48. Five XY trainer-kit decks reuse ONE
+image, which prints one number, across up to 12 cards of a type.
+
+The summary's `NAMED-OPEN` line counts rows that landed named at family level
+(`open`, "Lightning Energy · which printing?"):
+- whether the truth was offered, and in the first 3;
+- `WRONG-TYPE`: open rows whose family is not the truth's.
+
+`by-era.ts` also counts a confident answer of another energy type as WRONG-TYPE.
+
 ## The acceptance test: the owner's own session (`field-session.mjs`)
 
 Offline numbers are evidence, not the verdict. Every earlier round reported a
