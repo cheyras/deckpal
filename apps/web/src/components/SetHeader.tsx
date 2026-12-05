@@ -8,6 +8,7 @@ import { StatTile } from './ui'
 import { SetSymbolTile } from './SetSymbolTile'
 import { SetLogo } from './SetLogo'
 import { ProgressCluster } from './ProgressCluster'
+import { withCatalogTotal } from '../lib/setProgress'
 import { Icon } from './Icon'
 import { PurchaseSetMenu } from './PurchaseSetMenu'
 import { SignInPrompt } from './SignInPrompt'
@@ -302,7 +303,7 @@ export function SetHeader({
               data-decke-landmark="[data-decke-completion-bar]"
               data-decke-label="the completion bar for this set"
             >
-              <ProgressCluster progress={progress} goal={goal} onGoalChange={onGoalChange} />
+              <ProgressCluster progress={withCatalogTotal(progress, set.cardCountTotal)} goal={goal} onGoalChange={onGoalChange} />
             </div>
           ) : (
             <SignInPrompt
