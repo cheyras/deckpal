@@ -26,7 +26,8 @@
 //   (* after the capture)
 //
 // Rules: a message is replaced before its dwell only by a strictly higher
-// priority, or by a new capture (Captured always restarts); a candidate must
+// priority, or by a new capture (Captured restarts anything but a notice in its
+// dwell, see below); a candidate must
 // hold for its enter delay; the current message survives its fact going false
 // for its exit hold; while the episode is WATCHING, 6 and 7 are not candidates
 // (a scanned card needs no aiming advice); and the pill's button only ever
@@ -38,6 +39,14 @@
 // it: "Point the camera…" has no dwell, so it could be shown and displaced by
 // "Hold steady…" half a second later. The gap is what makes the bar a property
 // rather than a likelihood.
+//
+// AND ONE MORE (2026-12-05, the missed-flip notice): a NOTICE holds its dwell
+// even against a new capture. "Missed one — hold it a moment" is said while the
+// reader is flipping, so the next card's capture comes about a second after it;
+// under "Captured always restarts" the notice would be on screen for less time
+// than it takes to read. The capture still flashes the whole camera (S1); its
+// pill waits behind the notice and shows when the notice's dwell is over, if
+// it is still current (EVENT_TTL_MS, or the card still in view).
 //
 // "✓" is in the TEXT so the tests and the screen reader read one string; the
 // pill draws it as the shared check Icon (AGENTS.md B13).
@@ -285,7 +294,7 @@ export function nextStatus(prev: StatusLine, f: StatusFacts): StatusLine {
   const bestSpec = STATUS_SPECS[best]
   const higher = bestSpec.pri < curSpec.pri
   let go: boolean
-  if (best === 'captured' && newCapture) go = true
+  if (best === 'captured' && newCapture) go = !(cur === 'notice' && isActive.notice)
   // A one-shot that is over (its dwell spent, or withdrawn) holds nothing.
   else if (curSpec.event && !isActive[cur]) go = true
   else if (bestSpec.event) go = higher || shownFor >= curSpec.dwell

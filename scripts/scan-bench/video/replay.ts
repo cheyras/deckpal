@@ -347,6 +347,9 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
     stableTicks: 0,
     lockEligibleTicks: 0,
     lockTicks: 0,
+    /** `episode-miss` records, and the ones the pill would have announced (scan/ui/missedFlip.ts). */
+    episodeMisses: 0,
+    missNotices: 0,
     captures: 0,
     captureFailures: 0,
     /** Lock ticks the episode held: the card taken, still there. */
@@ -441,6 +444,8 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
     if (stableWhy.some((w) => !w.length)) stats.lockEligibleTicks++
     for (const ws of stableWhy) for (const w of ws) bump(blockers.stable, w)
     if (s.locked) stats.lockTicks++
+    if (policy.miss.miss) stats.episodeMisses++
+    if (policy.miss.notice) stats.missNotices++
 
     let event: string | null = outcome.kind === 'none' ? null : outcome.kind
     const locked = s.locked
@@ -538,6 +543,10 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
         }),
         pending: s.pending.map((t) => ({ id: t.id, age: t.age })),
         locked: locked?.id ?? null,
+        // The missed-flip watch (scan/ui/missedFlip.ts): an `episode-miss`
+        // declared on this tick, and whether the pill would have said so.
+        ...(policy.miss.miss ? { miss: policy.miss.miss } : {}),
+        ...(policy.miss.notice ? { notice: 1 } : {}),
         // The lock's look (EngineState.look) and the spot's (spotLook), so the
         // episode's thresholds (presentation.ts) can be re-fitted offline.
         ...(s.look ? { look: Buffer.from(s.look).toString('base64') } : {}),

@@ -61,6 +61,7 @@ import { createTracker, TRACKER_DEFAULTS } from '../../../apps/web/src/scan/engi
 import { cardLook, type CardLook } from '../../../apps/web/src/scan/engine/look'
 import { createCardBackHolds, decideAutoCapture } from '../../../apps/web/src/scan/ui/autoCapture'
 import { createPresentation, type FireKind, type PresentationTuning } from '../../../apps/web/src/scan/ui/presentation'
+import { createMissWatch, type MissStep } from '../../../apps/web/src/scan/ui/missedFlip'
 
 // ---------------------------------------------------------------------------
 // the detect tick (index.ts createScanEngine -> tick, lines 619-736)
@@ -272,6 +273,8 @@ export interface CapturePolicy {
   watchQuad(): Quad | null
   /** The machine's state after the last tick. */
   readonly state: 'idle' | 'watching' | 'broken'
+  /** The missed-flip watch's step for the last tick (scan/ui/missedFlip.ts): an `episode-miss` record and whether the pill would say so. */
+  readonly miss: MissStep
 }
 
 export function createCapturePolicy(opts: PolicyKnobs = {}): CapturePolicy {
@@ -279,6 +282,9 @@ export function createCapturePolicy(opts: PolicyKnobs = {}): CapturePolicy {
   // Scan.tsx: presentationRef, cardBackRef.
   const presentation = createPresentation(opts.tuning)
   const cardBacks = createCardBackHolds()
+  // Scan.tsx missWatchRef: fed the same verdict every tick, after the decision.
+  const missWatch = createMissWatch()
+  let miss: MissStep = { miss: null, notice: false }
   let busyUntil = -Infinity
   let seq = 0
   let lastCaptureId: string | null = null
@@ -301,6 +307,20 @@ export function createCapturePolicy(opts: PolicyKnobs = {}): CapturePolicy {
         size: opts.sizeGate === false ? undefined : { frameSide: CANONICAL_SIZE },
       })
       state = v.presentation.state
+      const busy = tMs < busyUntil
+      const fires = !!locked && v.fire && !!v.kind
+      miss = missWatch.observe({
+        now: tMs,
+        lockId: locked?.id ?? null,
+        look: extras.look ?? null,
+        state: v.presentation.state,
+        candidate: v.kind,
+        fired: fires,
+        busy,
+        tooFar: v.tooFar,
+        focusWait: v.focusWait,
+        cardBack: v.cardBack,
+      })
       if (!locked) return { kind: 'none' }
       if (v.cardBack) return { kind: 'cardback' }
       if (v.tooFar) return { kind: 'far' }
@@ -331,6 +351,9 @@ export function createCapturePolicy(opts: PolicyKnobs = {}): CapturePolicy {
     },
     get state() {
       return state
+    },
+    get miss() {
+      return miss
     },
   }
 }
