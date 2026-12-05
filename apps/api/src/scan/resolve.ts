@@ -96,6 +96,7 @@
  * ladder is shaped around. Those cards are carried by `name + number +
  * denominator`, which needs no set code at all and is 99.6% unique.
  */
+import { THRESHOLDS } from '@deckpal/matching';
 import { resolveBadge, type BadgeResolution } from './printedSetCode.js';
 import {
   MIN_SHARED_TOKENS,
@@ -108,6 +109,7 @@ import {
   PHASH_NEAR_EXACT,
   corroborate,
   corroborateByPicture,
+  groupVerdict,
   vectorVerdict,
   type Corroborators,
   type VectorMatch,
@@ -134,6 +136,12 @@ export interface CatalogCard {
   /** Series tcgdex id — the caller needs it to build image URLs; this module never touches images. */
   seriesId: string;
   rarity: string | null;
+  /**
+   * The set's release date (ISO), when the port knows it. Only orders the
+   * printings of an open family (`orderOpenChoices`: newest set first among
+   * cards nothing else ranks). Never on the wire.
+   */
+  releasedOn?: string | null;
 }
 
 export interface CatalogPort {
@@ -201,6 +209,13 @@ export interface CatalogPort {
    * OPTIONAL like the rest: a port without it skips the guard.
    */
   unindexedNamesakes?(card: CatalogCard): Promise<number>;
+  /**
+   * Every card of one set, catalogue order (2026-12-05, WI-7c). Rung 2 offers
+   * a SMALL set whole (`SMALL_SET_MAX`) when a badge was read with no number,
+   * so the right energy is in the picker even with no picture at all. OPTIONAL
+   * like the rest: a port without it never offers the whole set.
+   */
+  bySet?(setId: string): Promise<CatalogCard[]>;
 }
 
 // ── Request / response ──────────────────────────────────────────────────────
@@ -286,7 +301,33 @@ export type ResolvedBy =
    * accuracy benchmark, needs to know the answer came from an agreement.
    */
   | 'corroborated'
+  /**
+   * 2026-12-05 (WI-7c). A set badge with no number, and a picture that leaves
+   * exactly ONE card of that set: the badge ruled the other sets' printings of
+   * the picture out, exactly as a denominator does for `corroborateByPicture`.
+   * A printed key (`PRINTED_KEYS`).
+   */
+  | 'badge+picture'
+  /**
+   * 2026-12-05 (WI-7c). A set badge with no number: the vector's and the
+   * hash's cards in that set (and, for a set of `SMALL_SET_MAX` cards or
+   * fewer, every card of it). Corroboratable like any keyed list. Shown by the
+   * client as the read's own list, which `prior-only` never is.
+   */
+  | 'badge-set'
   | 'prior-only';
+
+/**
+ * IDENTIFIED, PRINTING OPEN (2026-12-05, WI-7d). The picture (with the name or
+ * the badge where they were read) is sure of the card's FAMILY: a basic
+ * energy's type, or a set of printings that share one picture. Which printing
+ * is the reader's to say. `label` is what the row is titled:
+ * "Lightning Energy", "Energy Retrieval".
+ */
+export interface OpenFamily {
+  kind: 'energy-type' | 'same-art';
+  label: string;
+}
 
 export interface RankedCard extends CatalogCard {
   /** The phash distance from `priorMatches`, or null when the priors never nominated this card. */
@@ -330,6 +371,14 @@ export interface ResolveOutcome {
    * `router.ts` puts it on the wire as `printingOpen: true`.
    */
   printingOpen?: true;
+  /**
+   * THE FAMILY IS NAMED, THE PRINTING IS OPEN (WI-7d). Present only with
+   * `printingOpen`, on every answer that is identified at family level,
+   * whoever reached it (a sure picture, a badge and a picture, or the printing
+   * guard reopening a confident card). ABSENT otherwise. `router.ts` puts it on
+   * the wire as `open`.
+   */
+  open?: OpenFamily;
   /**
    * Not part of the wire response. The card `done` was told the `MAX_MATCHES`
    * cut may not drop (`capKeeping`): the reading a printed number gave, when
@@ -391,12 +440,20 @@ export interface ResolveOptions {
    * out (Astra, review of #325).
    */
   typeMates?: (cardId: string) => readonly string[];
+  /**
+   * A BASIC energy's type key ('lightning'), or null (artFamilies.ts
+   * `energyTypeOf`). Used by the bare-number check (WI-7b: the hash never
+   * vouches for an energy) and to label an open family "Lightning Energy".
+   * Absent: no card is treated as a basic energy.
+   */
+  energyTypeOf?: (cardId: string) => string | null;
 }
 
 /** The rungs whose key is PRINTED on one printing only: the set badge or the
  *  number, which differ between two printings of one picture. */
 const PRINTED_KEYS: ReadonlySet<ResolvedBy> = new Set<ResolvedBy>([
   'badge+number',
+  'badge+picture',
   'number+denominator',
   'name+number',
   'name+denominator',
@@ -416,6 +473,49 @@ export interface FusionInput {
  * and a client that has to page through 183 cards has not been helped.
  */
 export const MAX_MATCHES = 25;
+
+/** A set this small is offered whole when its badge was read with no number
+ *  (rung 2). SVE has 24 cards, MEE 16. */
+export const SMALL_SET_MAX = 30;
+
+/** "lightning" -> "Lightning Energy". */
+export function energyTypeLabel(type: string): string {
+  return `${type.charAt(0).toUpperCase()}${type.slice(1)} Energy`;
+}
+
+/**
+ * THE ORDER OF AN OPEN FAMILY'S PRINTINGS (WI-7e), one rule for every path
+ * that offers them: (1) cards in the read badge's set; (2) the same-picture
+ * family; (3) the type mates; (4) anything else. Within a group: by the
+ * vector's similarity, then the hash's distance (`rank`'s order), and cards
+ * neither signal scored by set release date, newest first. Stable.
+ */
+export function orderOpenChoices(
+  cards: readonly RankedCard[],
+  readSetId: string | null,
+  picture: ReadonlySet<string>,
+  type: ReadonlySet<string>,
+): RankedCard[] {
+  const group = (c: RankedCard) =>
+    readSetId != null && c.setId === readSetId ? 0 : picture.has(c.cardId) ? 1 : type.has(c.cardId) ? 2 : 3;
+  return cards
+    .map((c, i) => ({ c, i, g: group(c) }))
+    .sort((a, b) => {
+      if (a.g !== b.g) return a.g - b.g;
+      const as = a.c.similarity, bs = b.c.similarity;
+      if (as != null && bs != null && as !== bs) return bs - as;
+      if (as != null && bs == null) return -1;
+      if (as == null && bs != null) return 1;
+      const ad = a.c.distance, bd = b.c.distance;
+      if (ad != null && bd != null && ad !== bd) return ad - bd;
+      if (ad != null && bd == null) return -1;
+      if (ad == null && bd != null) return 1;
+      const ar = a.c.releasedOn ?? '', br = b.c.releasedOn ?? '';
+      if (ar !== br) return ar < br ? 1 : -1;
+      return a.i - b.i;
+    })
+    .map((x) => x.c);
+}
 
 // ── Name normalisation (CROSSWALK §5, §7.2 step 4) ──────────────────────────
 
@@ -841,6 +941,22 @@ function capNameFamilies<T extends CatalogCard>(ranked: readonly T[]): T[] {
  * Energy in 30-card sets 31, Unown in 28-card sets 28. A question that has lost
  * one of its two readings is not the question.
  */
+/**
+ * AN OPEN ENERGY FAMILY IS LISTED WHOLE (2026-12-05, energy-synth). A basic
+ * energy type has up to 50 printings (Fighting) and the reader is asked WHICH
+ * of them: a list cut at `MAX_MATCHES` left the truth out of 383 of 1241 named
+ * rows. So every member of the family stays, in the order given, and cards
+ * outside it only fill up to `MAX_MATCHES`.
+ */
+function familyList(ranked: readonly RankedCard[], family: ReadonlySet<string>, keep?: string): RankedCard[] {
+  const inFamily = ranked.filter((m) => family.has(m.cardId) || m.cardId === keep);
+  const others = ranked.filter((m) => !family.has(m.cardId) && m.cardId !== keep);
+  const room = Math.max(0, MAX_MATCHES - inFamily.length);
+  // Keep the given order: family members and fillers interleave as ranked.
+  const fill = new Set(others.slice(0, room).map((m) => m.cardId));
+  return ranked.filter((m) => family.has(m.cardId) || m.cardId === keep || fill.has(m.cardId));
+}
+
 function capKeeping(ranked: readonly RankedCard[], keep?: string): RankedCard[] {
   const out = ranked.slice(0, MAX_MATCHES);
   if (keep == null || out.some((m) => m.cardId === keep)) return out;
@@ -942,6 +1058,92 @@ export async function resolveCard(
     (opts.fusion && opts.artSiblings && PRINTED_KEYS.has(resolvedBy)
       ? corroborateByPicture(ids, signals, opts.fusion.vectorMatches, opts.artSiblings, opts.fusion.modelId)
       : null);
+
+  // ── The picture as a FAMILY (2026-12-05, WI-7) ──────────────────────────
+  // Only with the image evidence AND the art families: a deployment without
+  // either never names a family, and every answer below is what it was.
+  const vm = opts.fusion?.vectorMatches ?? [];
+  const familyOn = opts.fusion != null && opts.artSiblings != null;
+  const pictureGroup = (id: string): string[] => [id, ...(opts.artSiblings?.(id) ?? [])];
+  const typeGroup = (id: string): string[] => [...pictureGroup(id), ...(opts.typeMates?.(id) ?? [])];
+  const energyType = (id: string): string | null => opts.energyTypeOf?.(id) ?? null;
+  const setOfId = (id: string): string => id.slice(0, id.lastIndexOf('-'));
+  /** Is the vector sure of this group (top-1 in it, clear of every card outside it)? */
+  const sureOf = (group: readonly string[]): boolean =>
+    opts.fusion != null && group.length > 1 && groupVerdict(vm, group, opts.fusion.modelId).decisive;
+  /** A near-exact hash on a card outside the group is a disagreement. */
+  const hashAllowsGroup = (group: readonly string[]): boolean =>
+    signals.phashNearExact == null || group.includes(signals.phashNearExact);
+  const openLabel = (lead: CatalogCard): OpenFamily => {
+    const t = energyType(lead.cardId);
+    return t ? { kind: 'energy-type', label: energyTypeLabel(t) } : { kind: 'same-art', label: lead.name };
+  };
+
+  /**
+   * THE FAMILY-LEVEL ANSWER (WI-7d): identified, printing open. Every printing
+   * of `leadId`'s type group (its picture group for anything but a basic
+   * energy), ordered by `orderOpenChoices`. Null when the group is one card,
+   * which is a card and not a family.
+   */
+  const familyAnswer = async (
+    resolvedBy: ResolvedBy,
+    leadId: string,
+    readSetId: string | null,
+  ): Promise<ResolveOutcome | null> => {
+    const pic = pictureGroup(leadId);
+    const typ = typeGroup(leadId);
+    if (typ.length < 2) return null;
+    const rows = await port.byIds(typ);
+    const lead = rows.find((c) => c.cardId === leadId);
+    if (!lead) return null;
+    const ordered = orderOpenChoices(
+      rank(rows, priors.distance, evidence.similarity),
+      readSetId,
+      new Set(pic),
+      new Set(typ),
+    ); // the WHOLE family, uncapped (`familyList`): the reader picks from it
+    return { matched: true, confident: false, printingOpen: true, open: openLabel(lead), resolvedBy, matches: ordered, badge };
+  };
+
+  /**
+   * A BARE NUMBER NEEDS THE PICTURE (WI-7b). `SVE`/`SVP`/`MEE`/`MEP` print a
+   * number with no denominator, and a misread digit there is another card of
+   * the same set: the number is believed only when the picture agrees.
+   */
+  const pictureAgrees = (k: CatalogCard): boolean => {
+    const t = opts.fusion ? THRESHOLDS[opts.fusion.modelId] : undefined;
+    const top = vm[0];
+    if (vector?.showable && vector.cardId && top) {
+      // 1. The same picture as the vector's top-1.
+      if (pictureGroup(vector.cardId).includes(k.cardId)) return true;
+      // 2. The same basic energy type, another era's design. Not where a
+      //    one-digit misread lands on another card of that type in the set
+      //    (Grass 001/009 in SVE and MEE): there only the same picture counts.
+      if (energyType(k.cardId) != null && typeGroup(vector.cardId).includes(k.cardId)) {
+        const kn = k.number;
+        const confusable = typeGroup(k.cardId).some((id) => {
+          if (id === k.cardId || setOfId(id) !== k.setId) return false;
+          const n = id.slice(id.lastIndexOf('-') + 1);
+          if (n.length !== kn.length) return false;
+          let diff = 0;
+          for (let i = 0; i < n.length; i++) if (n[i] !== kn[i]) diff++;
+          return diff === 1;
+        });
+        if (!confusable) return true;
+      }
+      // 3. The picture cannot tell it from its own top-1.
+      const m = vm.find((x) => x.cardId === k.cardId);
+      if (t && m && top.similarity - m.similarity < t.marginMin) return true;
+      return false;
+    }
+    // 4. No image index on this deployment at all: the hash may vouch, but
+    //    never for an energy (it cannot tell the types apart).
+    if (!opts.fusion && energyType(k.cardId) == null) {
+      const d = priors.distance.get(k.cardId);
+      return d != null && d <= opts.phashConfidentMax;
+    }
+    return false;
+  };
 
   /**
    * Finish a rung.
@@ -1055,7 +1257,26 @@ export async function resolveCard(
   // Rung 1b lives inside `resolveBadge`: a code whose printed denominator
   // disagrees with the one read is struck out there, so `badge.code` is already
   // null by the time we arrive and the ladder falls to rung 3 on its own.
-  if (badge.code && numeric != null) {
+  // A BARE number (no denominator read) counts here only for a set that
+  // prints none, and only when the picture agrees (WI-7b). A pair is
+  // untouched.
+  if (badge.code && numeric != null && denominator == null && badge.code.denominator === null) {
+    const hits = await port.bySetAndNumber(badge.code.setId, numeric);
+    if (hits.length === 1) {
+      const k = hits[0]!;
+      if (pictureAgrees(k)) return done('badge+number', hits, true);
+      // The picture disagrees, or there is none: the read card first and
+      // pinned, then the picture's candidates. It asks.
+      const [kr] = rank([k], priors.distance, evidence.similarity);
+      const rest = rank(
+        evidence.vectorCards.filter((c) => c.cardId !== k.cardId),
+        priors.distance,
+        evidence.similarity,
+      );
+      return { matched: true, confident: false, resolvedBy: 'badge+number', matches: [kr!, ...rest].slice(0, MAX_MATCHES), badge, pinned: k.cardId };
+    }
+    if (hits.length > 1) return done('badge+number', hits, false);
+  } else if (badge.code && numeric != null && denominator != null) {
     const hits = await port.bySetAndNumber(badge.code.setId, numeric);
     if (hits.length > 0) return done('badge+number', hits, hits.length === 1);
     // Zero hits means the NUMBER is wrong, not the badge — the code survived a
@@ -1068,9 +1289,48 @@ export async function resolveCard(
   // is applied to the priors rather than fetching up to 226 promo cards nobody
   // can choose between. It reports `prior-only`: the priors are still what
   // answers, they are just answering over a smaller world.
-  if (badge.code && numeric == null && priors.cards.length > 0) {
-    const inSet = priors.cards.filter((c) => c.setId === badge.code!.setId);
-    if (inSet.length > 0) return done('prior-only', inSet, false);
+  //
+  // 2026-12-05 (WI-7c): the badge asks the PICTURE, not only the hash.
+  //   badge + picture   the picture (decisive as a picture) leaves one card of
+  //                     the set → that card ('badge+picture', a printed key).
+  //   badge + type      a basic energy whose TYPE the picture is sure of → the
+  //                     family, printing open, the set's own printings first.
+  //   badge + candidates the vector's and the hash's cards in the set
+  //                     ('badge-set'); a small set is offered whole.
+  if (badge.code && numeric == null) {
+    const setId = badge.code.setId;
+    if (familyOn && vector?.showable && vector.cardId) {
+      const pic = pictureGroup(vector.cardId);
+      const inSet = pic.filter((id) => setOfId(id) === setId);
+      if (inSet.length === 1 && sureOf(pic) && hashAllowsGroup(pic)) {
+        const [k] = await port.byIds(inSet);
+        if (k) return done('badge+picture', [k], true);
+      }
+      if (energyType(vector.cardId) != null) {
+        const typ = typeGroup(vector.cardId);
+        if (typ.some((id) => setOfId(id) === setId) && sureOf(typ) && hashAllowsGroup(typ)) {
+          const fam = await familyAnswer('badge-set', vector.cardId, setId);
+          if (fam) return fam;
+        }
+      }
+    }
+    // A picture DECISIVE for a card of another set says the badge was misread
+    // (a code is three letters off a 26x12 px region): the rung stays exactly
+    // what it was, and the image rung below gets its turn. Measured: three
+    // real crops a widened rung 2 sent to the reader (bench wi7-a).
+    const vectorElsewhere = !!(vector?.decisive && vector.cardId && setOfId(vector.cardId) !== setId);
+    const fromVector = opts.fusion && !vectorElsewhere ? evidence.vectorCards.filter((c) => c.setId === setId) : [];
+    const fromPriors = priors.cards.filter((c) => c.setId === setId);
+    const small = port.bySet && !vectorElsewhere ? await port.bySet(setId) : [];
+    const wholeSet = small.length > 0 && small.length <= SMALL_SET_MAX ? small : [];
+    if (fromVector.length === 0 && wholeSet.length === 0) {
+      // Exactly the old rung: the hash's cards in the set, as `prior-only`.
+      if (fromPriors.length > 0) return done('prior-only', fromPriors, false);
+    } else {
+      const seen = new Set<string>();
+      const list = [...fromVector, ...fromPriors, ...wholeSet].filter((c) => !seen.has(c.cardId) && !!seen.add(c.cardId));
+      if (list.length > 0) return done('badge-set', list, false);
+    }
   }
 
   // ── Rung 3 — number + denominator. 63.4% unique, mean 1.5, max 14. ────────
@@ -1242,6 +1502,15 @@ export async function resolveCard(
     if (signals.phashNearExact === vector.cardId) {
       return done('corroborated', evidence.vectorCards, true, false);
     }
+    // WI-7d: not sure of the card, but sure of its FAMILY (a basic energy's
+    // type, or a picture several printings share): name the family.
+    if (familyOn) {
+      const typ = typeGroup(vector.cardId);
+      if (sureOf(typ) && hashAllowsGroup(typ)) {
+        const fam = await familyAnswer('vector', vector.cardId, null);
+        if (fam) return fam;
+      }
+    }
     return done('vector', evidence.vectorCards, false, false);
   }
 
@@ -1279,8 +1548,32 @@ export async function resolveCard(
     : opts.fusion
       ? await letDecisiveVectorSpeak(out)
       : out;
-  const held = await holdForTheUnindexed(reviewed);
+  const named = reviewed.confident || reviewed.open ? reviewed : await nameTheFamily(reviewed);
+  const held = await holdForTheUnindexed(named);
   return opts.artSiblings ? await openThePrinting(held, opts.artSiblings) : held;
+
+  /**
+   * THE NAME AND THE PICTURE AGREE ON A FAMILY (WI-7d). An unconfident
+   * name-family climb ("Grass Energy" read off an older energy, "Energy
+   * Retrieval" off a card whose strip was not read) is named at family level
+   * when the vector's top-1 is in it and either
+   *   - every printing the name found lies in that top-1's type group, and the
+   *     vector is showable for it (two signals on one family), or
+   *   - the vector is sure of that group (decisive as a group) and the whole
+   *     group is among the name's printings.
+   */
+  async function nameTheFamily(o: ResolveOutcome): Promise<ResolveOutcome> {
+    if (!familyOn || o.resolvedBy !== 'name-family' || !vector?.showable || !vector.cardId) return o;
+    const typ = typeGroup(vector.cardId);
+    if (typ.length < 2 || !hashAllowsGroup(typ)) return o;
+    const ids = o.matches.map((m) => m.cardId);
+    if (!ids.includes(vector.cardId)) return o;
+    const inGroup = new Set(typ);
+    const allInGroup = ids.every((id) => inGroup.has(id)) && groupVerdict(vm, typ, opts.fusion!.modelId).showable;
+    const groupInName = sureOf(typ) && typ.every((id) => ids.includes(id));
+    if (!allInGroup && !groupInName) return o;
+    return (await familyAnswer(o.resolvedBy, vector.cardId, null)) ?? o;
+  }
 
   /**
    * THE IMAGE INDEX ONLY KNOWS WHAT IT HOLDS.
@@ -1298,6 +1591,14 @@ export async function resolveCard(
    * guard for the days in between, and for whatever else slips.
    */
   async function holdForTheUnindexed(o: ResolveOutcome): Promise<ResolveOutcome> {
+    if (o.open) {
+      // A family named by the picture is held the same way: a namesake the
+      // index has not seen could be the card, so the family is not named.
+      const lead = o.matches[0];
+      if (!lead || !port.unindexedNamesakes || (await port.unindexedNamesakes(lead)) === 0) return o;
+      const { open: _open, ...rest } = o;
+      return rest;
+    }
     if (!o.confident || (o.resolvedBy !== 'vector' && o.resolvedBy !== 'corroborated')) return o;
     const lead = o.matches[0];
     if (!lead || !port.unindexedNamesakes) return o;
@@ -1367,10 +1668,14 @@ export async function resolveCard(
       ...prev,
       confident: false,
       printingOpen: true,
+      // WI-7d: one shape for "identified, printing open", whoever reached it.
+      open: openLabel(top),
       // The same cut `done` makes, keeping the card it pinned: a number's
       // reading the name questioned, on a list the siblings now lengthen
       // (Astra's review of the #297 merge).
-      matches: capKeeping([top, ...open, ...rest, ...mateRows], prev.pinned),
+      matches: mates.length
+        ? familyList([top, ...open, ...rest, ...mateRows], new Set([top.cardId, ...siblings, ...mates]), prev.pinned)
+        : capKeeping([top, ...open, ...rest, ...mateRows], prev.pinned),
     };
   }
 

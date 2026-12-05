@@ -44,7 +44,7 @@ import { fileURLToPath } from 'node:url'
 
 import sharp from 'sharp'
 
-import { artSiblings, hashMayNameAlone, printedTwinsOf, printingOpenFor, typeMatesOf } from '../../apps/api/src/scan/artFamilies.js'
+import { artSiblings, energyTypeOf, HASH_NEIGHBOURS, hashMayNameAlone, printedTwinsOf, printingOpenFor, typeGroupOf, typeMatesOf } from '../../apps/api/src/scan/artFamilies.js'
 import { resolveCard, type ResolveOutcome } from '../../apps/api/src/scan/resolve.js'
 import type { ScanResolveResponse, ScanResponse } from '../../apps/web/src/lib/api.js'
 import type { OcrRead } from '../../apps/web/src/scan/ocr/pipeline.js'
@@ -200,6 +200,7 @@ function toWire(o: ResolveOutcome): ScanResolveResponse {
     confident: o.confident,
     resolvedBy: o.resolvedBy,
     ...(o.printingOpen ? { printingOpen: true } : {}),
+    ...(o.open ? { open: o.open } : {}),
     matches: o.matches.map((m) => ({
       cardId: m.cardId,
       name: m.name,
@@ -256,6 +257,12 @@ interface RowResult {
   resolveTopName: string | null
   /** The hash named a card and the resolve leg then confidently named a DIFFERENT one: today, a visible swap. */
   overruled: boolean
+  /** IDENTIFIED, PRINTING OPEN (2026-12-05): the family the row landed named at, or null. */
+  open: { kind: string; label: string } | null
+  /** On an open row: the family is right (the truth is in the type/picture group of the first choice). */
+  openRight: boolean | null
+  /** On an open row: the truth's position among the offered printings (null: not offered). */
+  openRank: number | null
 }
 
 /** Rows of one physical card, for `--strip-frames siblings:K`. */
@@ -290,7 +297,7 @@ async function runRow(r: BenchRow): Promise<RowResult> {
   let s: IdentityState = initialIdentity()
   // router.ts /scan: within the bar AND no same-art reprint (artFamilies.ts) — unless `--guard off`.
   const phOpen = GUARD_ON && ph.matched && printingOpenFor(ph.matches[0]?.cardId)
-  const phMay = !GUARD_ON || hashMayNameAlone(ph.matches[0]?.cardId)
+  const phMay = !GUARD_ON || hashMayNameAlone(ph.matches[0]?.cardId, ph.matches.slice(1, 1 + HASH_NEIGHBOURS).map((m) => m.cardId))
   s = reduceIdentity(s, { type: 'phash', res: scanResponse(ph.matches, ph.matched && phMay, phOpen) })
   // What the hash claimed on its own (held or settled): the hash-first measure.
   const hashClaim = s.heldClaim ?? (s.by === 'phash' ? s.match : null)
@@ -299,7 +306,7 @@ async function runRow(r: BenchRow): Promise<RowResult> {
     if (!body) return null
     const outcome = await resolveCard(body.fields, body.priorMatches, port, {
       phashConfidentMax: PHASH_VETO,
-      ...(GUARD_ON ? { artSiblings, printedTwins: printedTwinsOf, typeMates: typeMatesOf } : {}),
+      ...(GUARD_ON ? { artSiblings, printedTwins: printedTwinsOf, typeMates: typeMatesOf, energyTypeOf } : {}),
       ...(FUSION_ON ? { fusion: { vectorMatches: body.vectorMatches ?? [], modelId: MODEL_ID } } : {}),
     })
     return toWire(outcome)
@@ -349,6 +356,14 @@ async function runRow(r: BenchRow): Promise<RowResult> {
     resolveTop: top?.cardId ?? null,
     resolveTopName: top?.name ?? null,
     overruled: !!(hashClaim && top && top.cardId !== hashClaim.cardId),
+    ...(() => {
+      if (s.phase !== 'open' || !s.open) return { open: null, openRight: null, openRank: null }
+      const choices = s.candidates.filter((c) => c.from === 'read').map((c) => c.cardId)
+      const fam = new Set(choices[0] ? typeGroupOf(choices[0]) : [])
+      const right = r.kind === 'card' && r.truth.some((t) => fam.has(t))
+      const at = choices.findIndex((c) => truth.has(c))
+      return { open: s.open, openRight: right, openRank: at >= 0 ? at : null }
+    })(),
   }
 }
 
@@ -359,7 +374,9 @@ function summarise(rows: RowResult[], title: string): string[] {
   const negs = rows.filter((r) => r.kind === 'negative' || r.kind === 'card-back')
   const conf = cards.filter((r) => r.correct !== null)
   const right = conf.filter((r) => r.correct)
-  const needs = cards.filter((r) => r.correct === null)
+  const opens = cards.filter((r) => r.correct === null && r.open)
+  const openRight = opens.filter((r) => r.openRight)
+  const needs = cards.filter((r) => r.correct === null && !r.open)
   const picker5 = needs.filter((r) => r.pickerRank !== null && r.pickerRank < 5)
   const negConf = negs.filter((r) => r.correct !== null)
   // Which path named each confident card: the ladder rung when the resolve
@@ -424,6 +441,7 @@ function summarise(rows: RowResult[], title: string): string[] {
     `  AUTO-ID   ${right.length}/${cards.length}  ${pct(right.length, cards.length)}`,
     `  WRONG     ${conf.length - right.length}/${conf.length}  ${pct(conf.length - right.length, conf.length)} of confident answers`,
     `  NEG-FALSE ${negConf.length}/${negs.length}`,
+    `  NAMED-OPEN ${openRight.length} (truth offered ${openRight.filter((r) => r.openRank !== null).length}, in first 3 ${openRight.filter((r) => r.openRank !== null && r.openRank < 3).length}); WRONG-TYPE ${opens.length - openRight.length}; open on negatives ${negs.filter((r) => r.open).length}`,
     `  needs-you ${needs.length}; truth in picker top-5 for ${picker5.length} (${pct(picker5.length, needs.length)})`,
     `  confident by: ${Object.entries(by)
       .map(([k, v]) => `${k} ${v}`)

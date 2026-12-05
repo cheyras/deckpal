@@ -86,6 +86,31 @@ export function typeMatesOf(cardId: string): readonly string[] {
   return mates.filter((id) => id !== cardId && !fam.has(id));
 }
 
+const ENERGY_TYPE_OF = new Map<string, string>();
+for (const [type, ids] of Object.entries(FILE.energyTypes ?? {})) for (const id of ids) ENERGY_TYPE_OF.set(id, type);
+
+/** A BASIC energy's type key ('lightning', 'grass', …), or null for any other card. */
+export function energyTypeOf(cardId: string): string | null {
+  return ENERGY_TYPE_OF.get(cardId) ?? null;
+}
+
+/** The card and every printing that shares its picture (just the card when none). */
+export function pictureGroupOf(cardId: string): readonly string[] {
+  return FAMILY_OF.get(cardId) ?? [cardId];
+}
+
+/**
+ * The card's picture group, plus, for a basic energy, every other printing of
+ * its type in any era's design. Equal to `pictureGroupOf` for anything else.
+ * This is what the vector can be sure of when it cannot separate the printings
+ * (2026-12-05 energy round: WI-7a).
+ */
+export function typeGroupOf(cardId: string): readonly string[] {
+  const pic = pictureGroupOf(cardId);
+  const mates = typeMatesOf(cardId);
+  return mates.length ? [...pic, ...mates] : pic;
+}
+
 /** The other printings that share this card's picture (empty when none). */
 export function artSiblings(cardId: string): readonly string[] {
   const fam = FAMILY_OF.get(cardId);
@@ -127,7 +152,16 @@ const WOTC_SETS: ReadonlySet<string> = new Set([
  * confident answer through the resolve leg (the printed number, the vector, the
  * name); only the hash's shortcut is closed.
  */
-export function hashMayNameAlone(topCardId: string | undefined): boolean {
+export function hashMayNameAlone(topCardId: string | undefined, neighbours: readonly (string | undefined)[] = []): boolean {
   if (topCardId == null || printingOpenFor(topCardId)) return false;
+  // NOT AMONG BASIC ENERGIES (2026-12-05, energy-synth): a special energy is
+  // printed on the basic energies' template, so a hash whose runners-up are
+  // basic energies cannot tell them apart. It named Therapeutic Energy at
+  // distance 6 for a MEE Basic Grass Energy whose picture the vector was sure
+  // of. The resolve leg (picture, printed key) decides those instead.
+  if (neighbours.some((id) => id != null && id !== topCardId && ENERGY_TYPE_OF.has(id))) return false;
   return !WOTC_SETS.has(topCardId.slice(0, topCardId.lastIndexOf('-')));
 }
+
+/** How many of the hash's ranked matches `hashMayNameAlone` looks at past the top. */
+export const HASH_NEIGHBOURS = 4;

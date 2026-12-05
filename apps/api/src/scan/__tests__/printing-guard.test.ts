@@ -295,6 +295,9 @@ test('the hash may not name a WotC-era card on its own, nor a card whose printin
   assert.equal(hashMayNameAlone('sv02-050'), true, 'a modern card with no reprint keeps the shortcut');
   assert.equal(hashMayNameAlone('swsh7-87'), true);
   assert.equal(hashMayNameAlone(undefined), false);
+  // 2026-12-05: a special energy among basic energies is not the hash's to name.
+  assert.equal(hashMayNameAlone('sv02-193', ['mee-004', 'sm1-166']), false, 'Therapeutic Energy among basic energies');
+  assert.equal(hashMayNameAlone('sv02-050', ['sv02-051', 'sv01-014']), true, 'ordinary neighbours keep the shortcut');
 });
 
 test('a printed number shared with a Celebrations reprint does not settle the printing', async () => {
@@ -399,9 +402,13 @@ test("a basic energy's own same-picture printings survive the cut when its type 
   });
   assert.equal(out.printingOpen, true);
   assert.equal(out.confident, false);
-  assert.ok(out.matches.length <= 25);
+  // 2026-12-05: an open energy family is listed WHOLE (resolve.ts familyList),
+  // the same-picture printings ahead of the rest of the type.
   const listed = new Set(out.matches.map((m) => m.cardId));
   for (const id of family) assert.ok(listed.has(id), `${id}: a same-picture printing is still a choice`);
+  for (const id of mates) assert.ok(listed.has(id), `${id}: every printing of the type is a choice`);
+  const at = (id: string) => out.matches.findIndex((m) => m.cardId === id);
+  assert.ok(Math.max(...family.map(at)) < Math.min(...mates.filter((m) => !family.includes(m) && m !== 'ex1-105').map(at)), 'the picture first');
   assert.ok(listed.has('ex1-105'), 'the vector runner-up is still a choice');
 });
 
