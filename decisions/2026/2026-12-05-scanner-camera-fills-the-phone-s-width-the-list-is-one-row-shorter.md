@@ -30,3 +30,32 @@ supersedes: []
 - The list on the owner's phone goes from about 238 px to 199 px, which is its header plus about one and a half rows. Reviewing a long batch means more scrolling, or the Verify step.
 - O6: the longest status lines ("9 scans need you — they're in the list below", "Same card again · kept as a copy") fit the pill at 390 px, so the copy is unchanged.
 - The suite mounts the real `Scan` route under a memory router (`scanLayoutFixture.tsx`) because the live `/scan` needs a sign-in. It measures layout only: the engine's model assets do not load there.
+
+## Follow-up, same day: two whole rows always, and crop before bars
+**Decided by:** @cheyras, on the first build's screens: the camera stays full width, but the list ALWAYS keeps at least two whole rows. At 428×781 the 199 px list showed about one. He preferred a top/bottom crop of the camera to side bars, as long as the reticle stays usable. Drafted by Claude Opus 5.5 on behalf of @cheyras.
+
+**This supersedes the floor and the "not cropped" lines above:**
+- **The floor is two rows.** `SCAN_LIST_FLOOR_PX` = header 52 + 2 × row 148 + gap 10 = **358**. The 148 is a row with its printing control ("pick a printing"), measured at 390 and 428 wide (`scanReviewList.mts` `rowHeights`). An open row is 111 and a row whose printing is known is shorter still, so 148 is the tall case. The 52 is the sticky header (48) plus the rows' top padding (4).
+- **Crop before bars, never into the reticle** (`coords.ts cameraBox`). When the floor leaves the slot shorter than the column is wide, the box stays full width. `object-fit: cover` then crops the picture top and bottom, into the canonical square's empty bands above and below the reticle (`RETICLE_MARGIN_FRAC` 0.06 each). Once the whole reticle (88 % of the square, plus 4 px clear) would no longer fit, the box narrows to the widest that still shows all of it. The side bars come back there, narrower than a square's would be. The engine, the canonical frame and the overlay mapping (`canonicalSquareMap`, valid for any box) are unchanged. Desktop and landscape keep the square.
+- **The status pill hangs from the slot,** not the box, so a narrowed box does not clip it: the pill keeps the column's width.
+
+| Size | Camera box | Side bars | List height | Why |
+|---|---|---|---|---|
+| 390×844 | 390×378 | 0 / 0 | 358 | full width, cropped 6 px top and bottom |
+| 428×926 | 428×428 | 0 / 0 | 390 | the square fits under two rows |
+| 428×781 (owner's Safari) | 348×315 | 40 / 40 | 358 | full width would crop into the reticle |
+| 390×664 | 215×198 | 88 / 88 | 358 | as above, and it is a short screen |
+| 1280×800 | 361 square (unchanged) | n/a | 271 | desktop |
+
+**Implications:**
+- On the owner's phone the list goes from 199 px (about one row) to 358 px (two whole rows). The camera goes from 428 to 348 wide: the bars he disliked come back at 40 px each side, against 59 before WI-3.
+- **390×664 is the hard case.** Two whole rows leave a 198 px camera, and the reticle-safe width there is 215. A card in the reticle is then about 135 px wide on screen. That is still usable, but it is small. If the owner would rather see one-and-a-half rows on that size, the floor constant is the only change.
+- To recover more width, the next steps are: crop into the reticle's own margin (the reticle would sit on the box edge), or move the capture bar onto the picture. Both are owner calls, and neither was taken.
+- `tests/browser/scanLayout.mts` now asserts, at each phone size:
+  - two rows: list ≥ `SCAN_LIST_FLOOR_PX`;
+  - the whole reticle on screen;
+  - a box no narrower than the reticle allows;
+  - no bars at 390×844 and 428×926;
+  - no status line clipped.
+
+  Screens are in `scan-reviews/2026-12-05/screens-wi3b/`.

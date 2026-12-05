@@ -1,9 +1,15 @@
 // The scan step's layout on a phone (2026-12-05, WI-3: "the camera fills the
-// phone's width; the list is one row shorter"). Mounts the real /scan route
-// (scanLayoutFixture.tsx) with a fake camera at 390×844, 428×926, 428×781,
-// 390×664 and a 1280×800 desktop, and asserts:
-//   - phone: no side bars beside the camera (the camera box spans the column),
-//   - phone: at least one full list row's height under it,
+// phone's width"; the follow-up the same day: "always at least 2 full list
+// rows"). Mounts the real /scan route (scanLayoutFixture.tsx) with a fake
+// camera at 390×844, 428×926, 428×781, 390×664 and a 1280×800 desktop, and
+// asserts:
+//   - phone: the list keeps its header and TWO whole rows (coords.ts
+//     SCAN_LIST_FLOOR_PX, rows measured in scanReviewList.mts),
+//   - phone: the whole reticle is on screen (the picture is cropped top and
+//     bottom only into the reticle's empty margins),
+//   - phone: the camera is as wide as that allows: no side bars at 390×844
+//     and 428×926, and at 428×781 / 390×664 no narrower than the widest box
+//     whose crop still shows the whole reticle (coords.ts cameraBox),
 //   - phone: the status pill is not clipped,
 //   - desktop: the old flex split (no fixed camera slot).
 //
@@ -17,6 +23,7 @@ import path from 'node:path'
 import { chromium } from 'playwright'
 import tailwindcss from '../../apps/web/node_modules/@tailwindcss/vite/dist/index.mjs'
 import { createServer } from '../../apps/web/node_modules/vite/dist/node/index.js'
+import { RETICLE_CLEAR_PX, RETICLE_SPAN_FRAC, SCAN_LIST_FLOOR_PX } from '../../apps/web/src/scan/ui/coords'
 
 const root = process.cwd()
 const outputDir = process.env.TEST_ARTIFACT_DIR ? path.join(process.env.TEST_ARTIFACT_DIR, 'scan-layout') : path.join(root, '.cache/scan-layout')
@@ -59,8 +66,8 @@ const LONG_LINES = [
   'Scanned ✓ Ciphermaniac’s Codebreaking',
   'Got it — Basic Lightning Energy',
 ]
-/** One list row at its shortest (FeedEntryCard: an 84 px thumb plus padding). */
-const ROW_PX = 96
+/** Where the camera must span the column outright (the crop alone keeps two rows). */
+const FULL_WIDTH = new Set(['390x844', '428x926'])
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
 const report: Record<string, unknown> = {}
 try {
@@ -105,8 +112,14 @@ try {
     await page.screenshot({ path: path.join(outputDir, `scan-${tag}.png`) })
     if (phone) {
       assert.ok(m.fixedSlot, `${tag}: the camera has its width-sized slot`)
-      assert.ok(bars && bars.left <= 1 && bars.right <= 1, `${tag}: no side bars (${JSON.stringify(bars)})`)
-      assert.ok(m.list && m.list.height >= ROW_PX, `${tag}: one full list row fits under the camera (${m.list?.height}px)`)
+      assert.ok(m.list && m.list.height >= SCAN_LIST_FLOOR_PX - 1, `${tag}: two full list rows fit under the camera (${m.list?.height}px, floor ${SCAN_LIST_FLOOR_PX})`)
+      assert.ok(m.cam, `${tag}: the camera box is measured`)
+      const reticleH = m.cam!.width * RETICLE_SPAN_FRAC
+      assert.ok(reticleH + 2 * RETICLE_CLEAR_PX <= m.cam!.height + 1, `${tag}: the whole reticle is on screen (${Math.round(reticleH)} in ${Math.round(m.cam!.height)})`)
+      const widest = Math.min(m.vw, Math.floor((m.cam!.height - 2 * RETICLE_CLEAR_PX) / RETICLE_SPAN_FRAC))
+      assert.ok(m.cam!.width >= widest - 1, `${tag}: the camera is as wide as the reticle allows (${Math.round(m.cam!.width)} of ${widest})`)
+      if (FULL_WIDTH.has(tag)) assert.ok(bars && bars.left <= 1 && bars.right <= 1, `${tag}: no side bars (${JSON.stringify(bars)})`)
+      ;(report[tag] as Record<string, unknown>).camBox = `${Math.round(m.cam!.width)}x${Math.round(m.cam!.height)}`
       if (m.status) assert.equal(m.status.clipped, false, `${tag}: the status pill is not clipped ("${m.status.text}")`)
       // O6: the longest text-only lines statusLine.ts can show, written into
       // the pill in turn (the arbiter itself is covered by statusLine.test.ts).

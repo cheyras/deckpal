@@ -2239,6 +2239,7 @@ export function Scan() {
                   <>
                     <CameraStage
                       videoRef={videoRef}
+                      cropToReticle={cameraSlotH != null}
                       camState={camState}
                       engineState={engineState}
                       engineError={engineError}

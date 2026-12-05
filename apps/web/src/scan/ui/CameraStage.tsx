@@ -6,7 +6,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode 
 import { Icon } from '../../components/Icon'
 import { DURATION as TOKENS, EASE as TOKEN_EASE } from '../../lib/motion'
 import { QuadOverlay } from './QuadOverlay'
-import { canonicalSquareMap, framePointToCss, squareSide } from './coords'
+import { cameraBox, canonicalSquareMap, framePointToCss } from './coords'
 import { IncomingStack } from './IncomingStack'
 import { flashAnimation, prefersReducedMotion } from './motion'
 import type { EngineState, Quad } from '../engine/contract'
@@ -51,6 +51,7 @@ export function CameraStage({
   onBoxChange,
   overlay,
   currentEpisodeId = null,
+  cropToReticle = false,
 }: {
   videoRef: React.RefObject<HTMLVideoElement | null>
   camState: CamState
@@ -91,6 +92,9 @@ export function CameraStage({
   /** Drawn over the live picture, above the hint — the voice caption, which
    *  belongs where the reader is looking while they scan. */
   overlay?: ReactNode
+  /** The phone's full-width layout (coords.ts `cameraBox`): stay full width and
+   *  crop the picture top and bottom down to the reticle before narrowing. */
+  cropToReticle?: boolean
 }) {
   const slotRef = useRef<HTMLDivElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
@@ -120,7 +124,9 @@ export function CameraStage({
    * whole canonical square, so nothing the engine looks at is off screen and
    * none of the sensor's square is wasted.
    */
-  const [side, setSide] = useState(0)
+  const [side, setSide] = useState<{ width: number; height: number } | null>(null)
+  const cropRef = useRef(cropToReticle)
+  cropRef.current = cropToReticle
 
   useLayoutEffect(() => {
     const slot = slotRef.current
@@ -130,7 +136,10 @@ export function CameraStage({
       for (const entry of entries) {
         const r = entry.contentRect
         if (!r) continue
-        if (entry.target === slot) setSide(squareSide(r.width, r.height))
+        if (entry.target === slot) {
+          const b = cameraBox(r.width, r.height, cropRef.current)
+          setSide((s) => (s && s.width === b.width && s.height === b.height ? s : b.width ? b : null))
+        }
         else setBox({ width: r.width, height: r.height })
       }
     })
@@ -191,7 +200,7 @@ export function CameraStage({
     // only to be measured — see `side` above — so the square inside it can be
     // sized from real numbers instead of from an `aspect-square` the layout
     // overrides.
-    <div ref={slotRef} data-scan-camera-slot className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden">
+    <div ref={slotRef} data-scan-camera-slot className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden">
       {/* A SQUARE box, because the engine's canonical frame is the stream's
           centre square (scan/engine/frame.ts). Showing exactly that square means
           `object-fit: cover` crops the stream to its centre square — which IS
@@ -204,7 +213,7 @@ export function CameraStage({
         ref={boxRef}
         data-scan-camera-view
         className={`relative shrink-0 overflow-hidden bg-black ${side ? '' : 'aspect-square w-full'}`}
-        style={side ? { width: side, height: side } : { maxHeight: '100%' }}
+        style={side ? { width: side.width, height: side.height } : { maxHeight: '100%' }}
       >
         <video ref={videoRef} playsInline muted autoPlay className="absolute inset-0 h-full w-full object-cover" />
         {/* THE FLASH: above the quad overlay and the tray, below the pill. */}
@@ -219,35 +228,6 @@ export function CameraStage({
 
         {live && (
           <>
-            {/* THE STATUS PILL (statusLine.ts decides what it says). One
-                element whatever it says, so it never jumps: a fixed minimum
-                width, the text cross-fading, and a button only when the
-                message carries one. */}
-            <div
-              data-scan-status={status.key}
-              role="status"
-              aria-live="polite"
-              className={`absolute bottom-[14px] left-1/2 z-50 flex min-w-[200px] max-w-[calc(100%-56px)] -translate-x-1/2 items-center justify-center gap-[8px] whitespace-nowrap rounded-full bg-black/60 py-[6px] text-[13px] font-semibold text-white backdrop-blur ${
-                status.actions.length ? 'pl-[14px] pr-[6px]' : 'pointer-events-none px-[14px]'
-              }`}
-            >
-              <span ref={pillTextRef} data-scan-status-text className="min-w-0 truncate">
-                <StatusText text={status.text} />
-              </span>
-              {status.actions.map((a) => (
-                <button
-                  key={a}
-                  type="button"
-                  data-status-action={a}
-                  onClick={() => onStatusAction?.(a)}
-                  className={`shrink-0 rounded-full px-[10px] py-[3px] text-[12px] font-bold ${
-                    a === 'skip' ? 'bg-white/15 text-white' : 'bg-action-primary text-action-primary-text'
-                  }`}
-                >
-                  {ACTION_LABEL[a]}
-                </button>
-              ))}
-            </div>
             {overlay}
             <button
               type="button"
@@ -282,6 +262,42 @@ export function CameraStage({
           </div>
         )}
       </div>
+      {/* The pill hangs from the SLOT, not the box (2026-12-05): the box can
+          be narrower than the column (coords.ts cameraBox), the pill keeps the
+          column's width. The slot's bottom is the box's in every layout. */}
+      {live && (
+        <>
+          {/* THE STATUS PILL (statusLine.ts decides what it says). One
+              element whatever it says, so it never jumps: a fixed minimum
+              width, the text cross-fading, and a button only when the
+              message carries one. */}
+          <div
+            data-scan-status={status.key}
+            role="status"
+            aria-live="polite"
+            className={`absolute bottom-[14px] left-1/2 z-50 flex min-w-[200px] max-w-[calc(100%-56px)] -translate-x-1/2 items-center justify-center gap-[8px] whitespace-nowrap rounded-full bg-black/60 py-[6px] text-[13px] font-semibold text-white backdrop-blur ${
+              status.actions.length ? 'pl-[14px] pr-[6px]' : 'pointer-events-none px-[14px]'
+            }`}
+          >
+            <span ref={pillTextRef} data-scan-status-text className="min-w-0 truncate">
+              <StatusText text={status.text} />
+            </span>
+            {status.actions.map((a) => (
+              <button
+                key={a}
+                type="button"
+                data-status-action={a}
+                onClick={() => onStatusAction?.(a)}
+                className={`shrink-0 rounded-full px-[10px] py-[3px] text-[12px] font-bold ${
+                  a === 'skip' ? 'bg-white/15 text-white' : 'bg-action-primary text-action-primary-text'
+                }`}
+              >
+                {ACTION_LABEL[a]}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   )
 }
