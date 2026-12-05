@@ -59,7 +59,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { ScanMatch } from '../../lib/api'
 import { Icon } from '../../components/Icon'
 import { DURATION as TOKENS, EASE as TOKEN_EASE } from '../../lib/motion'
-import { feedTotals, repeatedLabel, unresolvedCount } from './feed'
+import { feedTotals, repeatedLabel, repeatedShort, unresolvedCount } from './feed'
 import { listScrolledAway, scrollListToTop } from './handoff'
 import { DURATION, prefersReducedMotion } from './motion'
 import { parseSortValue, sortValue, SORT_OPTIONS, type FeedSort } from './sort'
@@ -339,7 +339,20 @@ export function VerifyFeed({
   useEffect(() => {
     if (!scrollToId) return
     const row = rowRefs.current.get(scrollToId)
-    if (row) scrollOurselves(() => row.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+    if (!row) return
+    scrollOurselves(() => row.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+    // "Pick printings for N cards" brought the reader here (2026-12-05): pulse
+    // the row's printing select so the thing to do is the thing that moves.
+    const sel = row.querySelector<HTMLSelectElement>('select[aria-label^="Printing of "]')
+    if (!sel) return
+    sel.dataset.pulse = '1'
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const anim = reduce
+      ? null
+      : sel.animate?.([{ boxShadow: '0 0 0 0 transparent' }, { boxShadow: '0 0 0 3px var(--color-action-primary, #0cf)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 700, iterations: 2, delay: 250 })
+    const done = () => delete sel.dataset.pulse
+    if (anim) anim.onfinish = done
+    else window.setTimeout(done, 1200)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollToId, scrollSignal])
 
@@ -354,7 +367,25 @@ export function VerifyFeed({
   // had two Durants. "9 cards · 2× Durant" says it — `feed.repeatedLabel`.
   const totals = feedTotals(entries)
   const totalCards = totals.cards
-  const repeated = repeatedLabel(totals)
+  const repeatedFull = repeatedLabel(totals)
+  // Measured: the named form while it fits, else the short one (O7).
+  const repeatedRef = useRef<HTMLSpanElement>(null)
+  const [repeatedFits, setRepeatedFits] = useState(true)
+  useLayoutEffect(() => {
+    setRepeatedFits(true)
+  }, [repeatedFull])
+  useLayoutEffect(() => {
+    const el = repeatedRef.current
+    if (!el || !repeatedFits) return
+    const check = () => {
+      if (el.scrollWidth > el.clientWidth + 1) setRepeatedFits(false)
+    }
+    check()
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check)
+    ro?.observe(el)
+    return () => ro?.disconnect()
+  })
+  const repeated = repeatedFits ? repeatedFull : repeatedShort(totals)
   // The header used to be able to say "14 cards" about a list only twelve of
   // which could commit, and before 2026-09-06 that was survivable because the
   // other two were not in this list at all. They are now, so the count says how
@@ -395,7 +426,7 @@ export function VerifyFeed({
             {repeated && (
               <>
                 <span className="shrink-0 text-icon-muted">·</span>
-                <span className="truncate" data-feed-repeated>
+                <span ref={repeatedRef} className="truncate" data-feed-repeated>
                   {repeated}
                 </span>
               </>

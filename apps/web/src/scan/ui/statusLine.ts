@@ -129,7 +129,14 @@ export interface StatusLine {
 
 const IDLE_TEXT = 'Point the camera at a card'
 
-export function initialStatus(now: number): StatusLine {
+/**
+ * The line a status clock starts from. `seen` (2026-12-05, O1): the sequence
+ * number of each one-shot already in the facts when the clock (re)starts, so a
+ * clock restarted on returning to the camera does not replay them. Without it
+ * the last "Captured", "Got it" and "Same card again · kept as a copy" of the
+ * batch just added played again over an empty list.
+ */
+export function initialStatus(now: number, seen: Partial<Record<EventKey, number>> = {}): StatusLine {
   return {
     shown: { key: 'idle', text: IDLE_TEXT, actions: [] },
     shownAt: now,
@@ -137,8 +144,13 @@ export function initialStatus(now: number): StatusLine {
     falseSince: null,
     trueSince: {},
     events: {},
-    seen: { notice: 0, captured: 0, landed: 0, same: 0 },
+    seen: { notice: seen.notice ?? 0, captured: seen.captured ?? 0, landed: seen.landed ?? 0, same: seen.same ?? 0 },
   }
+}
+
+/** The one-shots' sequence numbers in a set of facts: `initialStatus`'s `seen`. */
+export function seenIn(f: Pick<StatusFacts, 'notice' | 'capture' | 'landed' | 'same'>): Record<EventKey, number> {
+  return { notice: f.notice?.seq ?? 0, captured: f.capture?.seq ?? 0, landed: f.landed?.seq ?? 0, same: f.same?.seq ?? 0 }
 }
 
 const AIM_TEXT = {

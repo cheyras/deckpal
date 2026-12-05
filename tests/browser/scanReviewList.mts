@@ -110,6 +110,64 @@ async function swipe(cdp: CDPSession, page: Page, x: number, y0: number, y1: num
  * reader holding a Normal copy chose "Normal" and the row stayed orange
  * (2026-12-05). Now nothing shows as chosen, and choosing the primary clears it.
  */
+/** 2026-12-05 (O3, F09/F29): Add waits for every printing; the toast counts what the button counted. */
+async function addGate(page: Page, tag: string, r: Record<string, unknown>) {
+  await page.evaluate(() => window.harness.multi(3))
+  await wait(page, 500)
+  const bar = page.locator('[data-fab-bar] button')
+  const label0 = (await bar.innerText()).trim()
+  await bar.click({ force: true }) // aria-disabled by design: the tap jumps to the first row
+  await wait(page, 600)
+  const writes0 = await page.evaluate(() => window.harness.writes().length)
+  // The tap took the reader to the first row to pick, and its select pulses.
+  const jumped = await page.evaluate(`(() => {
+    const sel = document.querySelector('select[aria-label^="Printing of "]')
+    if (!sel) return null
+    const b = sel.getBoundingClientRect(), list = document.querySelector('[data-verify-feed]').getBoundingClientRect()
+    return { inView: b.top >= list.top && b.bottom <= list.bottom, pulse: sel.dataset.pulse === '1' }
+  })()`) as { inView: boolean; pulse: boolean } | null
+  await page.screenshot({ path: path.join(outputDir, `${tag}-10-pick-printings.png`) })
+  const selects = page.locator('select[aria-label^="Printing of "]')
+  // A picked row's select unmounts, so always take the first one left.
+  const n = await selects.count()
+  const chosen: number[] = []
+  for (let guard = 0; guard < 12 && (await selects.count()) > 0; guard++) {
+    const value = await selects.first().evaluate((s) => (s as HTMLSelectElement).options[1]!.value)
+    chosen.push(Number(value))
+    await selects.first().selectOption({ index: 1 })
+    await wait(page, 150)
+  }
+  await wait(page, 300)
+  const label1 = (await bar.innerText()).trim()
+  await bar.click({ force: true }) // aria-disabled by design: the tap jumps to the first row
+  await wait(page, 400)
+  const toast = (await page.locator('[data-toast]').innerText().catch(() => '')).trim()
+  const writes = await page.evaluate(() => window.harness.writes())
+  await page.screenshot({ path: path.join(outputDir, `${tag}-11-added.png`) })
+  // Three copies of one printing: lines fold to 1, the toast still says 3.
+  await page.evaluate(() => window.harness.multi(1, 3))
+  await wait(page, 300)
+  await page.locator('select[aria-label^="Printing of "]').first().selectOption({ index: 1 })
+  await wait(page, 200)
+  const label2 = (await bar.innerText()).trim()
+  await bar.click({ force: true }) // aria-disabled by design: the tap jumps to the first row
+  await wait(page, 300)
+  const toast2 = (await page.locator('[data-toast]').innerText().catch(() => '')).trim()
+  const sentVariants = (writes[0] ?? []).map((l) => l.variantId).sort()
+  r.addGate = { label0, writes0, jumped, selects: n, chosen, sentVariants, label1, toast, lines: writes[0]?.length ?? 0, label2, toast2 }
+  if (!BEFORE) {
+    assert.ok(jumped?.inView && jumped.pulse, `${tag}: the tap shows the first row to pick and pulses its select (${JSON.stringify(jumped)})`)
+    // Hard gate: no line goes out with a printing the reader did not choose.
+    assert.deepEqual(sentVariants, [...new Set(chosen)].sort(), `${tag}: every printing sent was the reader's pick`)
+    assert.equal(label0, 'Pick printings for 3 cards', `${tag}: the bar asks for the picks`)
+    assert.equal(writes0, 0, `${tag}: a tap on "Pick printings" sends nothing`)
+    assert.equal(label1, 'Add 3 cards', `${tag}: all picked, the bar adds`)
+    assert.equal(toast, 'Added 3 cards to your collection.', `${tag}: the toast counts what the button counted`)
+    assert.equal(label2, 'Add 3 cards', `${tag}: one row of 3 copies`)
+    assert.equal(toast2, 'Added 3 cards to your collection.', `${tag}: folded lines, same count`)
+  }
+}
+
 async function printingPick(page: Page, tag: string, r: Record<string, unknown>) {
   await page.evaluate(() => window.harness.reset())
   await wait(page, 700)
@@ -392,14 +450,19 @@ try {
       r.chipAfterRemove = await header()
       await page.screenshot({ path: path.join(outputDir, `${tag}-7-chip-owner.png`), clip: { x: 0, y: 150, width, height: 120 } })
       if (!BEFORE) {
-        assert.match(String(r.chip), /10 cards · 2× Durant, 2× Herdier/, `${tag}: ${r.chip}`)
-        assert.match(String(r.chipAfterRemove), /9 cards · 2× Durant/, `${tag}: ${r.chipAfterRemove}`)
+        // The named form while it fits, else "N repeated" (2026-12-05 O7):
+        // never a word cut mid-way.
+        assert.match(String(r.chip), /10 cards · (2× Durant, 2× Herdier|2 repeated)/, `${tag}: ${r.chip}`)
+        assert.match(String(r.chipAfterRemove), /9 cards · (2× Durant|1 repeated)/, `${tag}: ${r.chipAfterRemove}`)
+        r.chipClipped = await page.evaluate(`(() => { const e = document.querySelector('[data-feed-repeated]'); return e ? e.scrollWidth > e.clientWidth + 1 : false })()`)
+        assert.equal(r.chipClipped, false, `${tag}: the repeated chip is not clipped`)
         assert.ok((r.chipHeight as number) < 60, `${tag}: the header stays on one line (${r.chipHeight}px)`)
       }
     }
 
     // ── 7. Picking the printing the select used to preselect. ──
     await printingPick(page, tag, r)
+    await addGate(page, tag, r)
 
     await context.close()
   }
@@ -412,6 +475,7 @@ try {
     const r: Record<string, unknown> = {}
     report[tag] = r
     await printingPick(page, tag, r)
+    await addGate(page, tag, r)
     await page.evaluate(() => window.harness.reset())
     await wait(page, 700)
     const fab = await page.getByRole('button', { name: 'Chat with Deck-E' }).boundingBox()

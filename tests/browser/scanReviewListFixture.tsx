@@ -16,7 +16,7 @@ import { PrimaryActionBar } from '../../apps/web/src/scan/ui/PrimaryActionBar'
 import { DeckeButton } from '../../apps/web/src/character/host/DeckeButton'
 import { PwaUi } from '../../apps/web/src/components/PwaUi'
 import { Icon } from '../../apps/web/src/components/Icon'
-import { feedTotals } from '../../apps/web/src/scan/ui/feed'
+import { commitGate, feedTotals, foldCommitLines, printingsToPick } from '../../apps/web/src/scan/ui/feed'
 import { useFixedScreen } from '../../apps/web/src/lib/fixedScreen'
 import { removeWithUndo } from '../../apps/web/src/scan/ui/undoRemove'
 import type { FeedEntry, FeedVariant } from '../../apps/web/src/scan/ui/types'
@@ -28,13 +28,17 @@ declare global {
       land: (name: string) => void
       feed: () => FeedEntry[]
       reset: () => void
+      /** Rows with two STANDARD printings and nothing picked (2026-12-05 Add gate). */
+      multi: (n: number, quantity?: number) => void
+      /** The batch writes the Add bar sent (the real one is api.collectionBatch). */
+      writes: () => { variantId: number; delta: number }[][]
     }
   }
 }
 
 const variants = (base: number): FeedVariant[] => [
   { variantId: base, kind: 'normal', displayName: 'Normal', isPrimary: true, tier: 'standard', ownedQuantity: 0 },
-  { variantId: base + 1, kind: 'reverse', displayName: 'Reverse Holofoil', isPrimary: false, tier: 'special', ownedQuantity: 0 },
+  { variantId: base + 1, kind: 'reverse', displayName: 'Reverse Holofoil', isPrimary: false, tier: 'standard', ownedQuantity: 0 },
 ]
 const art = (hue: number, label: string) =>
   `data:image/svg+xml,${encodeURIComponent(
@@ -76,6 +80,9 @@ const BEFORE = new URLSearchParams(location.search).has('before')
 function Screen() {
   const [feed, setFeed] = useState<FeedEntry[]>(batch)
   const [mode, setMode] = useState<'verify' | 'scan'>('verify')
+  const [toast, setToast] = useState<string | null>(null)
+  const [scrollTo, setScrollTo] = useState<{ id: string | null; signal: number }>({ id: null, signal: 0 })
+  const writesRef = useRef<{ variantId: number; delta: number }[][]>([])
   const feedRef = useRef(feed)
   feedRef.current = feed
   useFixedScreen(!BEFORE)
@@ -84,7 +91,40 @@ function Screen() {
     land: (name) => setFeed((f) => [...f, row(name, '001', 'Common')]),
     feed: () => feedRef.current,
     reset: () => setFeed(batch()),
+    multi: (n, quantity = 1) =>
+      setFeed(
+        Array.from({ length: n }, (_, i) => {
+          const r = row(`Lightning Energy ${i + 1}`, String(4 + i).padStart(3, '0'), 'Common')
+          return {
+            ...r,
+            quantity,
+            variantId: null,
+            variants: [
+              { variantId: 900 + i * 2, kind: 'normal', displayName: 'Normal', isPrimary: true, tier: 'standard', ownedQuantity: 0 },
+              { variantId: 901 + i * 2, kind: 'reverse', displayName: 'Reverse Holofoil', isPrimary: false, tier: 'standard', ownedQuantity: 0 },
+            ],
+          }
+        }),
+      ),
+    writes: () => writesRef.current,
   }
+  // Scan.tsx doCommit, minus the network: the same gate, the same fold, the
+  // toast counting cards (commit.ts writeCommit `cards`).
+  const add = () => {
+    const gate = commitGate(feedRef.current, true)
+    if (gate.pickPrintings) {
+      const id = gate.firstRowId ?? null
+      if (id) setScrollTo((x) => ({ id, signal: x.signal + 1 }))
+      return
+    }
+    const rows = feedRef.current.filter((e) => e.cardId && e.variantId != null)
+    const items = foldCommitLines(rows.map((e) => ({ variantId: e.variantId!, delta: e.quantity })))
+    writesRef.current.push(items)
+    const cards = items.reduce((n, l) => n + l.delta, 0)
+    setToast(`Added ${cards} card${cards === 1 ? '' : 's'} to your collection.`)
+    setFeed([])
+  }
+  const pickCount = printingsToPick(feed).length
   const remove = useCallback((id: string) => {
     if (BEFORE) setFeed((prev) => prev.filter((e) => e.id !== id))
     else removeWithUndo(feedRef.current, id, setFeed)
@@ -142,8 +182,15 @@ function Screen() {
                 <Icon name="chevron-left" size={16} /> Scan more
               </button>
             </div>
-            <VerifyFeed entries={feed} sort={{ key: 'scan', dir: 'asc' }} onSortChange={noop} title="Verify" clearFab={total === 0} {...common} />
-            <PrimaryActionBar label={`Add ${total} card${total === 1 ? '' : 's'}`} icon="plus" count={total} onClick={noop} />
+            <VerifyFeed entries={feed} sort={{ key: 'scan', dir: 'asc' }} onSortChange={noop} title="Verify" clearFab={total === 0} scrollToId={scrollTo.id} scrollSignal={scrollTo.signal} {...common} />
+            <PrimaryActionBar
+              label={pickCount > 0 ? `Pick printings for ${pickCount} card${pickCount === 1 ? '' : 's'}` : `Add ${total} card${total === 1 ? '' : 's'}`}
+              icon={pickCount > 0 ? 'check' : 'plus'}
+              count={Math.max(total, pickCount)}
+              softDisabled={pickCount > 0}
+              onClick={add}
+            />
+            {toast && <div data-toast className="p-2 text-[13px]">{toast}</div>}
           </>
         )}
       </div>

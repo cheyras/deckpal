@@ -88,6 +88,13 @@ import { AlternatesPopover } from './AlternatesPopover'
 import type { VoiceAction } from '../voice/actions'
 import { VoicePendingChips } from '../voice/VoiceControls'
 
+
+/** The ladder rungs that name a card from something printed on it (resolve.ts PRINTED_KEYS). */
+const PRINTED_KEY_RUNGS = new Set(['badge+number', 'number+denominator', 'name+number', 'name+denominator'])
+function isPrintedKeyRung(r: string | null | undefined): boolean {
+  return !!r && PRINTED_KEY_RUNGS.has(r)
+}
+
 export function FeedEntryCard({
   entry,
   onQuantityChange,
@@ -437,7 +444,13 @@ export function FeedEntryCard({
             <ProgressBar pct={pct} height={5} fill={pct >= 95 ? 'var(--color-change-positive)' : 'var(--color-action-brand)'} />
           </div>
         )}
-        {entry.matched && !hasPhashOpinion && pictureMatch == null && (
+        {/* WHAT NAMED IT, said only when true (2026-12-05, O5): a reader's
+            pick is theirs, and "the printed number" only when a printed-key
+            rung named the card. */}
+        {entry.matched && entry.namedBy === 'reader' && (
+          <div className={`fe-conf mt-[4px] text-[11px] text-text-muted ${fade}`}>You picked this card</div>
+        )}
+        {entry.matched && entry.namedBy !== 'reader' && !hasPhashOpinion && pictureMatch == null && isPrintedKeyRung(entry.resolvedBy) && (
           <div className={`fe-conf mt-[4px] text-[11px] text-text-muted ${fade}`}>Matched from the printed number</div>
         )}
 

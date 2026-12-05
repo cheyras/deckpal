@@ -35,11 +35,17 @@
 // nothing to fold about those.
 import { api } from '../../lib/api'
 import { commitIdempotencyKey } from '../../lib/commitKey'
-import { foldCommitLines } from './feed'
+import { commitCounts, foldCommitLines } from './feed'
+import { soleDecidingPrinting } from './printing'
 import type { FeedEntry } from './types'
 
 export interface CommitResult {
+  /** Lines (distinct printings) the server applied. */
   applied: number
+  /** Cards (copies) written: what the toast says. */
+  cards: number
+  /** Every line sent was applied, so `cards` is exact. */
+  complete: boolean
   /** Rows that could not commit: no confident cardId (never corrected via
    *  "wrong card?"), or a variant lookup that failed. Named, never silently
    *  dropped — the other rows in the batch still belong to the reader. */
@@ -68,7 +74,7 @@ export interface PlannedCommit {
 /** Send a planned write. Safe to call again with the same plan after an
  *  ambiguous failure: the same key makes the server replay it, never re-apply. */
 export async function writeCommit(plan: PlannedCommit): Promise<CommitResult> {
-  if (!plan.items.length) return { applied: 0, unresolved: plan.unresolved }
+  if (!plan.items.length) return { applied: 0, cards: 0, complete: true, unresolved: plan.unresolved }
   const res = await api.collectionBatch(plan.items, {
     source: 'deckpal-web',
     note: 'Card scan',
@@ -77,7 +83,12 @@ export async function writeCommit(plan: PlannedCommit): Promise<CommitResult> {
     // same contents is a fresh write.
     idempotencyKey: commitIdempotencyKey('scan', plan.attempt, plan.items),
   })
-  return { applied: res.applied, unresolved: plan.unresolved }
+  // "ADDED N CARDS" COUNTS CARDS (2026-12-05, F09/F29): the sum of the
+  // copies written, which is what the Add button counted. `applied` is the
+  // server's count of LINES (one per printing after folding), so three copies
+  // of one card read "Added 8" after "Add 10". When fewer lines were applied
+  // than sent, the number of cards is not known; `complete` says so.
+  return { ...commitCounts(plan.items, res.applied), unresolved: plan.unresolved }
 }
 
 /**
@@ -102,9 +113,10 @@ export async function planCommit(entries: FeedEntry[], attempt: string): Promise
     commitable.map(async (e) => {
       if (e.variantId != null) return { entry: e, variantId: e.variantId }
       try {
+        // Only when there is exactly one printing to take (printing.ts): a
+        // row with several and no pick is reported, never sent as the primary.
         const card = await api.card(e.cardId)
-        const primary = card.variants.find((v) => v.isPrimary) ?? card.variants[0]
-        return { entry: e, variantId: primary?.variantId ?? null }
+        return { entry: e, variantId: soleDecidingPrinting(card.variants)?.variantId ?? null }
       } catch {
         return { entry: e, variantId: null }
       }

@@ -29,7 +29,7 @@ import { RarityMark } from '../../components/RarityMark'
 import { Icon } from '../../components/Icon'
 import { fmtNumber } from '../../lib/format'
 import type { ScanMatch } from '../../lib/api'
-import type { RunningOwned } from './feed'
+import { needsPrinting, type RunningOwned } from './feed'
 import { toPickedMatch } from './identity'
 import { EASE, prefersReducedMotion, springBack } from './motion'
 import type { FeedEntry } from './types'
@@ -123,6 +123,16 @@ export function SwipeReview({
       // which reads as resolved in the list but still cannot commit. Route
       // EITHER direction to the correction picker for it; only a matched
       // row's right-swipe actually confirms.
+      // A card whose printing is not picked is not confirmed by a swipe
+      // (2026-12-05, Add waits for every printing): the card springs back
+      // and its printing select is brought forward.
+      if (dir === 1 && current.matched && needsPrinting(current)) {
+        if (cardRef.current) cardRef.current.style.transform = ''
+        const sel = cardRef.current?.querySelector<HTMLSelectElement>('select')
+        sel?.focus()
+        sel?.animate?.([{ boxShadow: '0 0 0 3px var(--color-action-primary, #0cf)' }, { boxShadow: 'none' }], { duration: 900 })
+        return
+      }
       if (dir === 1 && current.matched) {
         const from = cardRef.current?.style.transform || 'none'
         setLeaving((l) => [...l, { key: ++leaveSeq.current, entry: current, owned: owned?.get(current.id), dir, from }])

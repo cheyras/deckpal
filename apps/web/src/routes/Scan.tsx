@@ -8,6 +8,7 @@ import type { CaptureResult } from '../scan/engine/contract'
 import { useCamera } from '../scan/ui/camera'
 import { useScanEngine } from '../scan/ui/useScanEngine'
 import { CameraStage } from '../scan/ui/CameraStage'
+import { soleDecidingPrinting } from '../scan/ui/printing'
 import { VerifyFeed } from '../scan/ui/VerifyFeed'
 import { PrimaryActionBar } from '../scan/ui/PrimaryActionBar'
 import { UploadFallback } from '../scan/ui/UploadFallback'
@@ -48,7 +49,7 @@ import {
   type IdentityEvent,
   type IdentityState,
 } from '../scan/ui/identity'
-import { addArrival, commitGate, feedTotals, firstUnresolvedId, resolveRow, runningOwned, unresolvedCount } from '../scan/ui/feed'
+import { addArrival, commitGate, feedTotals, firstUnresolvedId, printingsToPick, resolveRow, runningOwned, unresolvedCount } from '../scan/ui/feed'
 import { loadSort, saveSort, sortRows, type FeedSort } from '../scan/ui/sort'
 import { createOcrStage } from '../scan/ocr/staging'
 import type { OcrRead } from '../scan/ocr/pipeline'
@@ -81,7 +82,7 @@ import {
   type IdentityKey,
   type RepeatResolution,
 } from '../scan/ui/repeat'
-import { initialStatus, nextStatus, type StatusActionId, type StatusFacts, type StatusMessage } from '../scan/ui/statusLine'
+import { initialStatus, nextStatus, seenIn, type StatusActionId, type StatusFacts, type StatusMessage } from '../scan/ui/statusLine'
 import { createLaunchQueue, deliverToRow, deliverToTray, rectIn } from '../scan/ui/handoff'
 import { createFocusGate } from '../scan/ui/focusGate'
 import { cardSideFraction } from '../scan/ui/sizeGate'
@@ -671,8 +672,11 @@ export function Scan() {
     setFeed((prev) =>
       prev.map((e) => {
         if (e.cardId !== cardId || e.variants.length > 0) return e
-        const primary = variants.find((v) => v.isPrimary) ?? variants[0]
-        return { ...e, variants, variantId: e.variantId ?? primary?.variantId ?? null }
+        // NO SILENT PRIMARY (2026-12-05, O3): a row takes a printing on its own
+        // only when there is exactly one to take (printing.ts soleDecidingPrinting);
+        // otherwise `variantId` stays null until the reader (or voice) picks.
+        const sole = soleDecidingPrinting(variants)
+        return { ...e, variants, variantId: e.variantId ?? sole?.variantId ?? null }
       }),
     )
   }, [])
@@ -802,6 +806,8 @@ export function Scan() {
         // `-1`/`0` on an unresolved row. FeedEntryCard reads the -1 and shows
         // the picture's match, provenance, or nothing instead of a hash meter.
         ...(identity ? rowMeter(identity, st.by) : { confidence: 0, distance: -1, similarity: null }),
+        namedBy: identity ? (st.by === 'phash' ? 'phash' : st.by === 'reader' ? 'reader' : 'ladder') : null,
+        resolvedBy: st.resolveVerdict?.resolvedBy ?? null,
         quantity: 1,
         variantId: null,
         variants: [],
@@ -1451,7 +1457,10 @@ export function Scan() {
             const top = resolvedIdentity(outcome.resolved)
             if (!top) return prev
             // The ladder named it, so its meter is the ladder's (`rowMeter`).
-            const next = resolveRow(prev, row.id, { ...top, ...rowMeter({ ...top, similarity: top.similarity ?? null }, 'printing') })
+            const next = resolveRow(prev, row.id, { ...top, ...rowMeter({ ...top, similarity: top.similarity ?? null }, 'printing') }, false, {
+              namedBy: 'ladder',
+              resolvedBy: outcome.resolved?.resolvedBy ?? null,
+            })
             // The name that stuck, for the pill (`finalNameRef`), and the key a
             // later capture is compared with. A "Same as last scan" flag set on
             // the hash's name is re-asked on this one: a corrected row that is
@@ -1760,7 +1769,8 @@ export function Scan() {
   // the pill says one thing long enough to be read.
   useEffect(() => {
     if (step !== 'scan') return
-    let line = initialStatus(performance.now())
+    // From the facts as they stand: nothing already shown replays (O1).
+    let line = initialStatus(performance.now(), seenIn(statusFactsRef.current))
     const timer = window.setInterval(() => {
       const visible = visibleCaptureIdRef.current
       line = nextStatus(line, {
@@ -2021,6 +2031,13 @@ export function Scan() {
   const pendingCommitRef = useRef<PlannedCommit | null>(null)
   const doCommit = useCallback(async (acknowledgedUnresolved = false) => {
     const gate = commitGate(feedRef.current, acknowledgedUnresolved, voice.hasVerifyWarnings())
+    if (gate.pickPrintings) {
+      // "Pick printings for N cards": take the reader to the first one.
+      setCommitConfirm(null)
+      const rowId = gate.firstRowId ?? null
+      if (rowId) setScrollTo((s) => ({ id: rowId, signal: s.signal + 1 }))
+      return
+    }
     if (!gate.proceed) {
       setCommitConfirm(gate.prompt ? { prompt: gate.prompt, rowId: firstUnresolvedId(viewRef.current) } : null)
       return
@@ -2043,6 +2060,13 @@ export function Scan() {
       const sent = new Set(plan.rowIds)
       const remaining = feedRef.current.filter((e) => !sent.has(e.id))
       setFeed((prev) => prev.filter((e) => !sent.has(e.id)))
+      // The "Same card again · Undo" of a row that has just been added refers
+      // to nothing in the list any more (O1): forget it.
+      for (const id of sent) flaggedRef.current.delete(id)
+      if (sameRowRef.current && sent.has(sameRowRef.current)) {
+        sameRowRef.current = null
+        statusFactsRef.current.same = null
+      }
       // THE WHOLE CACHE, not a filtered one. `FeedVariant.ownedQuantity` is a
       // reading of the collection taken before this write, and this write just
       // changed it — swipe review quotes it as "resulting total", so a stale
@@ -2052,11 +2076,17 @@ export function Scan() {
       // different things since 2026-09-07.
       variantsCache.current.clear()
       if (result.applied > 0) {
-        setCelebration(
-          result.unresolved.length
-            ? `Added ${result.applied} card${result.applied === 1 ? '' : 's'}. ${result.unresolved.length} still need a printing picked.`
-            : `Added ${result.applied} card${result.applied === 1 ? '' : 's'} to your collection.`,
-        )
+        const n = result.cards
+        if (!result.complete) {
+          // Do not print a number that may be wrong (2026-12-05).
+          console.warn('[scan] batch applied fewer lines than sent', { sent: plan.items.length, applied: result.applied })
+          setCelebration('Added some of these — check your collection.')
+        } else
+          setCelebration(
+            result.unresolved.length
+              ? `Added ${n} card${n === 1 ? '' : 's'}. ${result.unresolved.length} still need${result.unresolved.length === 1 ? 's' : ''} a card picked.`
+              : `Added ${n} card${n === 1 ? '' : 's'} to your collection.`,
+          )
       }
       // Nothing left to review — head back to a fresh scan rather than
       // leaving the reader stranded on an empty Verify screen.
@@ -2113,6 +2143,8 @@ export function Scan() {
 
   const totalQuantity = feedTotals(feed).cards
   const commitCount = feed.reduce((n, e) => n + (e.cardId ? e.quantity : 0), 0)
+  // ADD WAITS FOR EVERY PRINTING (2026-12-05, feed.ts needsPrinting): rows, not copies.
+  const pickCount = printingsToPick(feed).length
   // Only a hard 'unavailable' (no getUserMedia at all) falls back to upload.
   // 'denied' still renders CameraStage — its own overlay offers "Try camera
   // again", which is the more useful next step than jumping straight to a
@@ -2362,7 +2394,15 @@ export function Scan() {
             )}
 
             <VoiceVerifyWarning voice={voice} />
-            <PrimaryActionBar label={`Add ${commitCount} card${commitCount === 1 ? '' : 's'}`} icon="plus" count={commitCount} busy={committing} disabled={voice.verifyWarnings.length > 0} onClick={handleCommit} />
+            <PrimaryActionBar
+              label={pickCount > 0 ? `Pick printings for ${pickCount} card${pickCount === 1 ? '' : 's'}` : `Add ${commitCount} card${commitCount === 1 ? '' : 's'}`}
+              icon={pickCount > 0 ? 'check' : 'plus'}
+              count={Math.max(commitCount, pickCount)}
+              busy={committing}
+              disabled={voice.verifyWarnings.length > 0}
+              softDisabled={pickCount > 0}
+              onClick={handleCommit}
+            />
           </>
         )}
 

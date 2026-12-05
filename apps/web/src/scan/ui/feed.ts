@@ -68,6 +68,7 @@
 // and for the same reason: a rule about what the reader is owed should be
 // answerable by a test that does not need a network.
 import type { ScanMatch } from '../../lib/api'
+import { printingState, type PrintingCandidate } from './printing'
 import type { FeedEntry } from './types'
 
 /**
@@ -172,6 +173,15 @@ export function repeatedLabel(totals: { cards: number; unique: number; repeated:
   return `${extra} duplicate${extra === 1 ? '' : 's'}`
 }
 
+/**
+ * The chip's short form, for when the named one does not fit (2026-12-05, O7:
+ * "17 cards · 2× Li…" was cut mid-word): "1 repeated", never a word cut.
+ */
+export function repeatedShort(totals: { cards: number; unique: number; repeated: readonly unknown[] }): string | null {
+  if (totals.repeated.length === 0) return null
+  return `${totals.cards - totals.unique} repeated`
+}
+
 // ── THE REMOVAL RULE (owner session 2026-11-27) ─────────────────────────────
 //
 // "Verify (9). I had 10 before. Why am I down to nine?" A tap meant for one row
@@ -261,6 +271,8 @@ export function resolveRow(
   rowId: string,
   match: ScanMatch & { similarity?: number | null },
   markVerified = false,
+  /** Who named it now: the reader's pick by default; the ladder's late answer passes its own. */
+  provenance: { namedBy: 'phash' | 'ladder' | 'reader'; resolvedBy: string | null } = { namedBy: 'reader', resolvedBy: null },
 ): FeedEntry[] {
   // The SAME array back, not a copy, when there is nothing to change: the reader
   // can pick from a popover on a row that was removed a frame ago, and
@@ -285,6 +297,8 @@ export function resolveRow(
           // A ladder correction's picture match (`identity.rowMeter`); a pick
           // or a hash answer carries none.
           similarity: match.similarity ?? null,
+          namedBy: provenance.namedBy,
+          resolvedBy: provenance.resolvedBy,
           variantId: null,
           variants: [],
           // A different card has different printings, so the previous row's
@@ -329,11 +343,48 @@ export interface CommitGate {
   unresolved: number
   /** What to ask, or null when there is nothing to ask about. */
   prompt: string | null
+  /** Named rows whose printing the reader still has to pick (present only when > 0). */
+  pickPrintings?: number
+  /** The first of them, to scroll to. */
+  firstRowId?: string
 }
 
-export function commitGate(rows: readonly { cardId: string | null }[], acknowledged: boolean, hasVoiceWarnings = false): CommitGate {
+/** What the gate reads of a row. Printing fields are optional so a bare `{ cardId }` still counts. */
+export interface GateRow {
+  id?: string
+  cardId: string | null
+  variants?: readonly PrintingCandidate[]
+  printingPicked?: boolean
+  variantId?: number | null
+  /** An "identified, which printing?" row (WI-8): named at family level, not yet a card. */
+  open?: { kind: string; label: string } | null
+}
+
+/**
+ * Does this row still need the reader to pick its printing before it can be
+ * added? (2026-12-05 owner ruling, O3: Add waits for every printing.) A named
+ * row with more than one deciding printing and no pick, or an open row.
+ */
+export function needsPrinting(row: GateRow): boolean {
+  if (row.open) return true
+  if (row.cardId === null) return false
+  if (row.variantId != null && row.printingPicked) return false
+  return printingState({ detectingPrinting: false, variants: row.variants ?? [], printingPicked: !!row.printingPicked }) === 'needs-pick'
+}
+
+/** The rows still needing a printing pick, in list order. */
+export function printingsToPick<T extends GateRow>(rows: readonly T[]): T[] {
+  return rows.filter(needsPrinting)
+}
+
+export function commitGate(rows: readonly GateRow[], acknowledged: boolean, hasVoiceWarnings = false): CommitGate {
   const unresolved = unresolvedCount(rows)
   if (hasVoiceWarnings) return { proceed: false, unresolved, prompt: null }
+  // ADD WAITS FOR EVERY PRINTING (2026-12-05). Checked before the "commit
+  // without them?" question: that one is about unnamed scans, which may be
+  // left behind; a named card is never added at a printing nobody chose.
+  const pick = printingsToPick(rows)
+  if (pick.length) return { proceed: false, unresolved, prompt: null, pickPrintings: pick.length, firstRowId: pick[0]!.id }
   if (unresolved === 0) return { proceed: true, unresolved: 0, prompt: null }
   return {
     proceed: acknowledged,
@@ -348,6 +399,17 @@ export function commitGate(rows: readonly { cardId: string | null }[], acknowled
 export interface CommitLine {
   variantId: number
   delta: number
+}
+
+/**
+ * What a batch write added, for the toast (2026-12-05, F09/F29): `cards` is the
+ * sum of the copies sent, which is what the Add button counted; `applied` is
+ * the server's count of LINES (one per printing after folding). When fewer
+ * lines were applied than sent, the number of cards is not known: `complete`
+ * is false and the toast says "some".
+ */
+export function commitCounts(items: readonly { delta: number }[], applied: number): { applied: number; cards: number; complete: boolean } {
+  return { applied, cards: items.reduce((n, l) => n + l.delta, 0), complete: applied >= items.length }
 }
 
 /**

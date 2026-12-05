@@ -331,10 +331,23 @@ describe('the match meter', () => {
     assert.equal(html.includes('Matched from the printed number'), false)
   })
 
-  it('a ladder-named row the picture never nominated says it was matched from the print', () => {
-    const html = render({ ...NAMED, confidence: 0, distance: -1, similarity: null })
+  it('a row a printed-key rung named says it was matched from the print', () => {
+    const html = render({ ...NAMED, confidence: 0, distance: -1, similarity: null, namedBy: 'ladder', resolvedBy: 'badge+number' })
     assert.match(html, /Matched from the printed number/)
     assert.equal(html.includes('· dist'), false)
+  })
+
+  // 2026-12-05, O5: the label was on a Metal Energy the reader picked, when
+  // nothing printed had been read beyond the set code.
+  it('a reader pick says the reader picked it, never "the printed number"', () => {
+    const html = render({ ...NAMED, confidence: 0, distance: -1, similarity: null, namedBy: 'reader', resolvedBy: null })
+    assert.match(html, /You picked this card/)
+    assert.equal(/Matched from the printed number/.test(html), false)
+  })
+
+  it('a ladder answer that was not a printed key claims nothing', () => {
+    const html = render({ ...NAMED, confidence: 0, distance: -1, similarity: null, namedBy: 'ladder', resolvedBy: 'name' })
+    assert.equal(/Matched from the printed number|You picked/.test(html), false)
   })
 })
 

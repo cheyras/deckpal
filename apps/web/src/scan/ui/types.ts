@@ -140,6 +140,10 @@ export interface FeedEntry {
    *  nominated the card: what that row's match meter shows instead of the hash.
    *  Null or absent otherwise. */
   similarity?: number | null
+  /** What named this row (2026-12-05, O5): the hash, the resolve ladder, or the reader's pick. Absent on old fixtures. */
+  namedBy?: 'phash' | 'ladder' | 'reader' | null
+  /** The ladder rung that named it (`ScanResolveResponse.resolvedBy`), when the ladder did. */
+  resolvedBy?: string | null
   quantity: number
   variantId: number | null
   variants: FeedVariant[]
