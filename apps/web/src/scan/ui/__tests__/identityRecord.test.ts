@@ -183,6 +183,8 @@ describe('identityRecord', () => {
       // The same-art guard did not fire, so the endpoint sent no flag.
       printingOpen: false,
       cardId: 'sv10-161',
+      // Nothing was held (HOLD_HASH_CLAIM off): no hash claim on record.
+      hashClaim: null,
       msToResolve: 2_100,
     })
   })
@@ -455,6 +457,9 @@ describe('identityRecord', () => {
       // vector that helped says so through `resolvedBy`, which was already here.
       'embedMs',
       'embedOutcome',
+      // The held hash claim (HOLD_HASH_CLAIM, 2026-12-05): a column, not an
+      // outcome — what the hash said while the resolve leg was still out.
+      'hashClaim',
       'identityOutcome',
       'lateAnswerDropped',
       'msToResolve',
