@@ -50,8 +50,8 @@ const wait = (page: Page, ms: number) => page.waitForTimeout(ms)
  *  is the only caller here, and each one is a 401 by design. */
 let meRequests = 0
 
-async function open(width: number, height: number): Promise<{ context: BrowserContext; page: Page; cdp: CDPSession }> {
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 3, isMobile: true, hasTouch: true })
+async function open(width: number, height: number, phone = true): Promise<{ context: BrowserContext; page: Page; cdp: CDPSession }> {
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone })
   const page = await context.newPage()
   page.on('request', (req) => { if (new URL(req.url()).pathname.endsWith('/api/me')) meRequests += 1 })
   await page.goto(url)
@@ -101,6 +101,42 @@ async function swipe(cdp: CDPSession, page: Page, x: number, y0: number, y1: num
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await wait(page, 500)
+}
+
+/**
+ * Every White Flare common has three or four printings, so every row asks
+ * "pick a printing" (the 2026-09-04 ruling). The select used to sit on the
+ * primary, and a select fires no change for the option already showing: a
+ * reader holding a Normal copy chose "Normal" and the row stayed orange
+ * (2026-12-05). Now nothing shows as chosen, and choosing the primary clears it.
+ */
+async function printingPick(page: Page, tag: string, r: Record<string, unknown>) {
+  await page.evaluate(() => window.harness.reset())
+  await wait(page, 700)
+  await listScrollTop(page, 0)
+  const first = page.locator('[data-verify-feed] > .flex-col > div').first()
+  const select = first.locator('select[aria-label^="Printing of "]')
+  const shownBefore = await select.evaluate((el: HTMLSelectElement) => el.selectedOptions[0]?.textContent ?? '')
+  await page.screenshot({ path: path.join(outputDir, `${tag}-8-printing-unpicked.png`) })
+  // The browser's own selection, not Playwright's `selectOption` (which fires
+  // `change` unconditionally): focus the select and type the primary's first
+  // letter. Like tapping it in a native picker, that fires `change` only if
+  // the option shown actually changes.
+  const primaryName = await select.evaluate((el: HTMLSelectElement) => [...el.options].find((o) => o.value !== '')!.textContent ?? '')
+  await select.focus()
+  await page.keyboard.press(primaryName[0]!.toUpperCase())
+  await wait(page, 300)
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  r.printing = {
+    shownBefore,
+    needsPickAfterChoosingPrimary: await first.locator('[data-printing="needs-pick"]').count(),
+    chipAfter: (await first.locator('[data-printing="resolved"]').innerText().catch(() => '')).trim(),
+  }
+  await page.screenshot({ path: path.join(outputDir, `${tag}-9-printing-picked.png`) })
+  if (!BEFORE) {
+    assert.equal(shownBefore, 'Which printing?', `${tag}: nothing shows as chosen before the reader picks`)
+    assert.equal((r.printing as { needsPickAfterChoosingPrimary: number }).needsPickAfterChoosingPrimary, 0, `${tag}: choosing the primary printing clears "pick a printing"`)
+  }
 }
 
 try {
@@ -362,6 +398,29 @@ try {
       }
     }
 
+    // ── 7. Picking the printing the select used to preselect. ──
+    await printingPick(page, tag, r)
+
+    await context.close()
+  }
+  // The printing slot at desktop width too (no touch; the list as it lays out
+  // on a laptop), and the launcher against the last row there.
+  {
+    const [width, height] = [1280, 800]
+    const tag = `${width}x${height}`
+    const { context, page } = await open(width, height, false)
+    const r: Record<string, unknown> = {}
+    report[tag] = r
+    await printingPick(page, tag, r)
+    await page.evaluate(() => window.harness.reset())
+    await wait(page, 700)
+    const fab = await page.getByRole('button', { name: 'Chat with Deck-E' }).boundingBox()
+    await listScrollTop(page, 99999)
+    await wait(page, 300)
+    const fabBox = fab && { x: fab.x, y: fab.y, w: fab.width, h: fab.height }
+    r.fabOverLastRowControls = (await lastRowControls(page)).filter((c) => overlap(fabBox, c) > 0).map((c) => c.label)
+    await page.screenshot({ path: path.join(outputDir, `${tag}-4-fab-verify.png`) })
+    if (!BEFORE) assert.deepEqual(r.fabOverLastRowControls, [], `${tag}: the launcher clears the last row's controls`)
     await context.close()
   }
   console.log(JSON.stringify(report, null, 2))

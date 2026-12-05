@@ -464,12 +464,20 @@ function QuantityAndVariant({
   return (
     <div className="flex items-center justify-center gap-[14px]">
       {entry.variants.length > 1 && (
+        // Unpicked, nothing shows as chosen: a select fires no change event
+        // for the option already showing, so a preselected primary could not
+        // be picked (FeedEntryCard's printing slot, 2026-12-05).
         <select
-          value={entry.variantId ?? ''}
+          value={entry.printingPicked ? (entry.variantId ?? '') : ''}
           aria-label={`Printing of ${entry.name}`}
           onChange={(ev) => onVariantChange(entry.id, Number(ev.target.value))}
           className="h-[32px] rounded-full border border-border-default bg-surface-secondary px-[10px] text-[13px] text-text-body"
         >
+          {!entry.printingPicked && (
+            <option value="" disabled>
+              Which printing?
+            </option>
+          )}
           {entry.variants.map((v) => (
             <option key={v.variantId} value={v.variantId}>
               {v.displayName}

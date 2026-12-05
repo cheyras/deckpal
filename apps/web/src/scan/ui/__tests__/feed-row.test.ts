@@ -225,6 +225,31 @@ describe('a resolved row stops asking', () => {
     })
     assert.match(render(resolved), /data-printing="needs-pick"/)
   })
+
+  it('shows no printing as chosen until the reader picks, so the primary is a real pick too', () => {
+    // A select fires no change event for the option already showing. Sat on
+    // the primary ("Normal"), a reader holding a Normal copy could not clear
+    // "pick a printing" by choosing Normal (2026-12-05).
+    const html = render(
+      row({
+        id: 'cap-4',
+        cardId: 'sv10.5w-075',
+        matched: true,
+        name: 'Herdier',
+        images: { low: 'l', high: 'h' },
+        identity: null,
+        variantId: 1,
+        variants: [
+          { variantId: 1, displayName: 'Normal', isPrimary: true, kind: 'normal', tier: null, ownedQuantity: 0 },
+          { variantId: 2, displayName: 'Reverse Holo', isPrimary: false, kind: 'reverse', tier: null, ownedQuantity: 0 },
+        ],
+      }),
+    )
+    const select = html.match(/<select[^>]*aria-label="Printing of Herdier"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? ''
+    assert.match(select, /<option value="" disabled="" selected="">Which printing\?<\/option>/)
+    assert.doesNotMatch(select, /<option value="1" selected=""/, 'the primary is offered, not preselected')
+    assert.match(select, /<option value="1">Normal<\/option>/)
+  })
 })
 
 // ── the row cannot be wider than the list (owner ruling, 2026-09-07) ─────────
