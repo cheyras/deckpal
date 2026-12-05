@@ -58,8 +58,7 @@ Precision over recall stays the rule: nothing here may add a WRONG confident ans
   - **The hash may not name a card alone when a basic energy is among its next four matches** (`artFamilies.ts hashMayNameAlone`, the `/scan` route). A special energy is printed on the basic energies' template: the hash named Therapeutic Energy at distance 6 for a MEE Basic Grass Energy whose picture the vector was sure of. The resolve leg decides those now. Real crops and White Flare are unchanged by it.
   - **An open energy family is listed whole** (`resolve.ts familyList`), up to 50 printings (Fighting). Cards outside the family only fill up to the old 25. Cut at 25, the list left the truth out of 383 of 1241 named rows.
 - The first attempt widened rung 2 to any set badge. It cost three real-crop AUTO-IDs (229): a misread badge plus a picture decisive on another set's card. Rung 2 now steps aside whenever the picture is decisive elsewhere. That narrowing is the plan's fallback ("require a second signal").
-- **Not measured:**
-  - `--strip-frames siblings:4` on energy-synth with the final code (the session's time box);
-  - the field gates (18/18 non-energy field cards, ≥ 8/9 field energies). The 2026-12-05 field dataset needs the scan-flags endpoint, which answered 401, and this round does not sign in.
+- energy-synth with `--strip-frames siblings:4`: AUTO-ID 178 → 178, WRONG 2 → 0, WRONG-TYPE 2 → 0, NAMED-OPEN 1179, needs-you 1470 → 293.
+- **Not measured:** the field gates (18/18 non-energy field cards, ≥ 8/9 field energies). The 2026-12-05 field dataset needs the scan-flags endpoint, which answered 401, and this round does not sign in.
 - The response gains `open`, `badge+picture` and `badge-set` (API.md). Older clients ignore `open` and see an unconfident, printing-open answer, as before.
 - `catalogPort.bySet` caps a set listing at 31 rows: one past `SMALL_SET_MAX`, so a bigger set is recognised and not listed.
