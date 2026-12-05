@@ -27,7 +27,7 @@ import {
   validateDeck, resolveDeck, buildReprintOracle,
   parsePtcgl, parseMassEntry, serializeMassEntry,
   buildPtcglExport, findLiveReprint, ptcglCodeForSet,
-  expandLibrary, drawOpeningHand, mulberry32, hypergeometricMulligan,
+  expandLibrary, drawOpeningHand, mulberry32, hypergeometricMulligan, testHandNote,
   formatConfig, glcTypes, inferGlcType, normalizeName,
   type FormatCode, type PokemonType, type CardFacts, type Deck, type DeckEntry,
   type ValidationResult, type ParsedDeck, type ParsedLine, type Section, type ExportRow,
@@ -1604,9 +1604,10 @@ decksRouter.get(
       mulliganChancePct: Math.round(hypergeometricMulligan(library.length, basicCount) * 1000) / 10,
       hand: draw.hand.map(shapeHand),
       prizes: draw.prizes.map(shapeHand),
-      note: draw.mulligans > 0
-        ? `Drew ${draw.mulligans} mulligan${draw.mulligans === 1 ? '' : 's'} before a keepable hand — your opponent may draw ${draw.mulligans} extra card${draw.mulligans === 1 ? '' : 's'}.`
-        : 'Keepable opening hand (contains a Basic Pokémon).',
+      // false for a deck with no Basic Pokémon (or an exhausted mulligan cap):
+      // the hand shown cannot start a game, and the note says so.
+      keepable: draw.keepable,
+      note: testHandNote(draw, library.length, basicCount),
     });
   }),
 );

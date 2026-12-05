@@ -1431,10 +1431,13 @@ omit for a random seed, which is returned). Returns:
   "hand":  [ { "cardId": "…", "name": "…", "number": "…", "category": "Pokemon",
                "isBasicPokemon": true, "image": "…" } ],
   "prizes": [ …same shape… ],
+  "keepable": true,
   "note": "Keepable opening hand (contains a Basic Pokémon)." }
 ```
 `opponentDraws` = this player's mulligan count (the opponent may draw one card per
-extra mulligan). `mulliganChancePct` is the hypergeometric probability of a
+extra mulligan). `keepable` is false when the hand shown has no Basic Pokémon — the
+deck has none, or the 8-mulligan cap ran out — and `note` then says so instead of
+reporting a keepable hand. `mulliganChancePct` is the hypergeometric probability of a
 mulligan for this deck's basic count.
 
 ### GET /deckpal/api/decks/:id/pricing

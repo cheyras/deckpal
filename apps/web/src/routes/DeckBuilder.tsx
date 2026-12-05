@@ -504,10 +504,11 @@ function TestHandModal({ deckId, onClose }: { deckId: string; onClose: () => voi
         {data && (
           <>
             <div className="flex flex-wrap items-center gap-x-[20px] gap-y-[6px] text-[14px]">
-              <span className={data.mulligans > 0 ? 'font-bold text-warning' : 'font-bold text-change-positive'}>
-                {data.mulligans === 0 ? 'Keepable hand' : `${data.mulligans} mulligan${data.mulligans === 1 ? '' : 's'}`}
+              <span className={data.mulligans > 0 || data.keepable === false ? 'font-bold text-warning' : 'font-bold text-change-positive'}>
+                {data.keepable === false ? 'No keepable hand' : data.mulligans === 0 ? 'Keepable hand' : `${data.mulligans} mulligan${data.mulligans === 1 ? '' : 's'}`}
               </span>
-              <span className="text-text-muted">Opponent draws <span className="font-bold text-text-primary">{data.opponentDraws}</span></span>
+              {/* A hand that cannot be kept starts no game, so nobody draws for it. */}
+              {data.keepable !== false && <span className="text-text-muted">Opponent draws <span className="font-bold text-text-primary">{data.opponentDraws}</span></span>}
               <span className="text-text-muted">Basics in deck <span className="font-bold text-text-primary">{data.basicPokemonCount}</span></span>
               <span className="text-text-muted">P(mulligan) <span className="font-bold text-text-primary">{data.mulliganChancePct}%</span></span>
             </div>
