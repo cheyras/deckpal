@@ -971,6 +971,16 @@ body-parser error used to produce — the same translation `scan/router.ts`
 already did by hand for its own raw-body parser, now done once for every
 `express.json()`-guarded route.
 
+The parser's other refusals are translated the same way (2026-12-05): a body
+that is not valid JSON is `400 bad_request`, not the `500` it used to be, and an
+unsupported charset or Content-Encoding is `415 unsupported_media_type`. The
+parser's own message quotes the offending input and is never sent back. The
+hosted MCP endpoint (`apps/mcp/src/cloud.ts`) has its own 1 MB parser and
+answers its refusals in JSON as well: `400` with the JSON-RPC parse error
+(`-32700`) for a body that is not JSON, `413 payload_too_large` over the limit.
+Before that it fell through to express's HTML error page, which outside
+production prints a stack trace to an unauthenticated caller.
+
 **Verified:** `apps/api/src/__tests__/bodyLimits.test.ts` sends real HTTP
 requests at each boundary (just under / just over each limit) and asserts the
 413/200 split, including a real multibyte case (a full-length Japanese
