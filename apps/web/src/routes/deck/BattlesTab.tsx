@@ -14,7 +14,7 @@ import { Modal, ConfirmModal } from '../../components/ListModals'
 import { RecycleBin } from '../../components/RecycleBin'
 import { Icon } from '../../components/Icon'
 import { fmtDate } from '../../lib/format'
-import { ResultBadge, SourceChip, VersionChip, RecordSpans } from './intelShared'
+import { ResultBadge, SourceChip, VersionChip, RecordSpans, TabLoadError } from './intelShared'
 import { save, writeFailureText } from '../../lib/writes'
 import { showToast } from '../../lib/toast'
 import { DigestView, MostFacedSummary, SECTION_HEADING } from './BattleLogParts'
@@ -359,7 +359,7 @@ export function BattlesTab({ deckId, currentVersion }: { deckId: string; current
   const [showLog, setShowLog] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<BattleLogSummary | null>(null)
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['battle-logs', deckId, version ?? 'all', page],
     queryFn: ({ signal }) => api.battleLogs(deckId, { version: version ?? undefined, page }, signal),
     placeholderData: keepPreviousData,
@@ -449,7 +449,7 @@ export function BattlesTab({ deckId, currentVersion }: { deckId: string; current
       </div>
 
       {isLoading && !data && <div className="py-[30px] text-center text-[14px] text-text-muted">Loading battles…</div>}
-      {error && <div className="text-[14px] text-error">{(error as Error).message}</div>}
+      {error && <TabLoadError what="battles" onRetry={() => void refetch()} />}
 
       {data && data.logs.length === 0 && (
         <div className="flex flex-col items-center gap-[10px] rounded-xl border border-dashed border-border-default px-[20px] py-[50px] text-center">
