@@ -4,13 +4,19 @@
  * identification path, scored against ground truth.
  *
  *   node --import tsx scripts/scan-bench/bench.ts [--ocr off] [--fusion off]
- *        [--guard off] [--model-id <id>] [--vectors <embed tag>] [--datasets a,b] [--out <dir>] [--label <name>]
+ *        [--guard off] [--hold on] [--model-id <id>] [--vectors <embed tag>] [--datasets a,b] [--out <dir>] [--label <name>]
  *        [--strip-frames jitter:K:SIGMA | siblings:K]
  *
  * --strip-frames turns on the device's STRIP RE-READ (scan/ui/stripReread.ts):
  * when a capture's read found no number pair, K more frames of the same card
  * (`stripFrames.ts` says what stands in for them) are read strip-only and voted
  * on (`ocr/stripVote.ts` combineStripReads), exactly as the device does.
+ *
+ * --hold on scores the reducer with `HOLD_HASH_CLAIM` on (identity.ts). Either
+ * way every row also records the HASH-FIRST picture: what the hash named before
+ * the resolve leg was in (`hashClaim`), and whether that leg then confidently
+ * named a different card (`overruled`) — the row today's late correction swaps
+ * after a wrong name was on screen. The summary's "hash-first" line counts them.
  *
  * --model-id picks whose gate applies (default: the shipped EMBED_MODEL_ID) and
  * --vectors defaults to that model's precomputed vectors; a mismatched pair is refused.
@@ -42,7 +48,14 @@ import { artSiblings, hashMayNameAlone, printedTwinsOf, printingOpenFor, typeMat
 import { resolveCard, type ResolveOutcome } from '../../apps/api/src/scan/resolve.js'
 import type { ScanResolveResponse, ScanResponse } from '../../apps/web/src/lib/api.js'
 import type { OcrRead } from '../../apps/web/src/scan/ocr/pipeline.js'
-import { identityOutcome, initialIdentity, reduceIdentity, type IdentityState } from '../../apps/web/src/scan/ui/identity.js'
+import {
+  identityOutcome,
+  initialIdentity,
+  reduceIdentityWith,
+  resolvedIdentity,
+  type IdentityEvent,
+  type IdentityState,
+} from '../../apps/web/src/scan/ui/identity.js'
 import { toResolveBody } from '../../apps/web/src/scan/ui/resolveFields.js'
 import { combineStripReads, type StripFields } from '../../apps/web/src/scan/ocr/stripVote.js'
 import { resolveVoted } from '../../apps/web/src/scan/ui/stripOverride.js'
@@ -67,6 +80,9 @@ const OCR_ON = arg('ocr', 'on') !== 'off'
 const FUSION_ON = arg('fusion', 'on') !== 'off'
 /** The printing guard (artFamilies.ts) — the shipping behaviour; `--guard off` replays without it. */
 const GUARD_ON = arg('guard', 'on') !== 'off'
+/** `HOLD_HASH_CLAIM` (identity.ts) for this run; off is the shipping default. */
+const HOLD_ON = arg('hold', 'off') === 'on'
+const reduceIdentity: (s: IdentityState, e: IdentityEvent) => IdentityState = reduceIdentityWith({ holdHashClaim: HOLD_ON })
 // Which checkpoint's thresholds the ladder applies to these vectors (fuse.ts
 // keys the gate by model id). Defaults to the shipped one.
 const MODEL_ID = arg('model-id', EMBED_MODEL_ID)!
@@ -93,7 +109,7 @@ const VECTORS: string =
 }
 const LABEL = arg(
   'label',
-  `ocr-${OCR_ON ? 'on' : 'off'}_fusion-${FUSION_ON ? 'on' : 'off'}_guard-${GUARD_ON ? 'on' : 'off'}_${VECTORS}`,
+  `ocr-${OCR_ON ? 'on' : 'off'}_fusion-${FUSION_ON ? 'on' : 'off'}_guard-${GUARD_ON ? 'on' : 'off'}${HOLD_ON ? '_hold-on' : ''}_${VECTORS}`,
 )!
 const OUT = arg('out', path.join(BENCH_DIR, 'runs'))!
 const DATASETS = arg('datasets')?.split(',') ?? listDatasets()
@@ -227,6 +243,14 @@ interface RowResult {
   code: Verdict | null
   singlePair: Verdict | null
   singleCode: Verdict | null
+  /** The card the tie-gated hash named before the resolve leg was in (null: the hash named nothing). */
+  hashClaim: string | null
+  hashClaimName: string | null
+  /** The resolve leg's confident answer, whoever settled the capture. */
+  resolveTop: string | null
+  resolveTopName: string | null
+  /** The hash named a card and the resolve leg then confidently named a DIFFERENT one: today, a visible swap. */
+  overruled: boolean
 }
 
 /** Rows of one physical card, for `--strip-frames siblings:K`. */
@@ -263,6 +287,8 @@ async function runRow(r: BenchRow): Promise<RowResult> {
   const phOpen = GUARD_ON && ph.matched && printingOpenFor(ph.matches[0]?.cardId)
   const phMay = !GUARD_ON || hashMayNameAlone(ph.matches[0]?.cardId)
   s = reduceIdentity(s, { type: 'phash', res: scanResponse(ph.matches, ph.matched && phMay, phOpen) })
+  // What the hash claimed on its own (held or settled): the hash-first measure.
+  const hashClaim = s.heldClaim ?? (s.by === 'phash' ? s.match : null)
   const resolveOnce = async (rd: OcrRead | null): Promise<ScanResolveResponse | null> => {
     const body = toResolveBody(rd, ph.matches, vec)
     if (!body) return null
@@ -279,6 +305,7 @@ async function runRow(r: BenchRow): Promise<RowResult> {
 
   const outcome = identityOutcome(s) ?? 'pending'
   const truth = new Set(r.truth)
+  const top = resolvedIdentity(resolved)
   const cardId = s.match?.cardId ?? null
   const candidates = s.candidates.map((c) => c.cardId)
   const rank = candidates.findIndex((c) => truth.has(c))
@@ -308,6 +335,11 @@ async function runRow(r: BenchRow): Promise<RowResult> {
       if (!keys.length || !full) return { pair: null, code: null, singlePair: null, singleCode: null }
       return { pair: pairVerdict(read, keys), code: codeVerdict(read, keys), singlePair: pairVerdict(single, keys), singleCode: codeVerdict(single, keys) }
     })(),
+    hashClaim: hashClaim?.cardId ?? null,
+    hashClaimName: hashClaim?.name ?? null,
+    resolveTop: top?.cardId ?? null,
+    resolveTopName: top?.name ?? null,
+    overruled: !!(hashClaim && top && top.cardId !== hashClaim.cardId),
   }
 }
 
@@ -349,8 +381,19 @@ function summarise(rows: RowResult[], title: string): string[] {
       `kept ${kept.length} (now right ${v(kept, 'pair', 'right')} wrong ${v(kept, 'pair', 'wrong')}), rejected ${proposed.length - kept.length}`
     )
   }
+  // HASH-FIRST (HOLD_HASH_CLAIM): of the captures the hash named on its own,
+  // how many did the resolve leg then confidently overrule (today a visible
+  // swap on the row), with a different NAME or only a different printing, and
+  // was the hash or the ladder right.
+  const hashNamed = rows.filter((r) => r.hashClaim)
+  const over = hashNamed.filter((r) => r.overruled)
+  const overName = over.filter((r) => r.hashClaimName !== r.resolveTopName)
+  const scored = (r: RowResult, id: string | null) => (r.kind === 'card' ? (id ? r.truth.includes(id) : null) : false)
+  const hashWrong = hashNamed.filter((r) => scored(r, r.hashClaim) === false)
+  const confirmed = hashNamed.filter((r) => r.resolveTop && r.resolveTop === r.hashClaim)
   return [
     `${title}: ${cards.length} cards, ${negs.length} negatives/backs`,
+    `  hash-first ${hashNamed.length} hash-named (wrong ${hashWrong.length}); resolve leg confirmed ${confirmed.length}, silent ${hashNamed.length - confirmed.length - over.length}, overruled ${over.length} (name changed ${overName.length}; ladder right ${over.filter((r) => scored(r, r.resolveTop)).length}, hash right ${over.filter((r) => scored(r, r.hashClaim)).length})`,
     ...(STRIP_FRAMES
       ? [
           fieldLine('OCR pair, capture read   ', 'singlePair'),

@@ -302,6 +302,46 @@ export interface IdentityState {
    * found out this backend has no `/scan/embed`.
    */
   embed: { outcome: EmbedEvidence['outcome']; ms: number | null } | null
+  /**
+   * THE HASH'S CLAIM, HELD (`HOLD_HASH_CLAIM`, 2026-12-05). Set only when the
+   * flag is on and the tie-gated hash named a card while the resolve leg was
+   * still out: the capture stays `pending` and this is the name it would have
+   * flown with. Kept after settlement, for the record (`hashClaim`): which card
+   * the hash said, whatever the capture became.
+   */
+  heldClaim: Identity | null
+}
+
+/**
+ * HOLD THE HASH'S CLAIM UNTIL THE RESOLVE LEG HAS REPORTED. DEFAULT OFF.
+ *
+ * Off (today, 2026-09-07's "first confident wins"): a tie-gated hash claim
+ * settles the capture at once and it flies to the list under the hash's name.
+ * When the resolve leg (vector + OCR + `/scan/resolve`) confidently names a
+ * different card seconds later, `Scan.tsx`'s late correction
+ * (`narrowedIdentity` through `feed.resolveRow`) swaps the ROW in place — the
+ * wrong name is on screen until then (#416's synthetic Joltik named Raticate,
+ * the owner's Lillipup/Herdier report).
+ *
+ * On: the hash's claim is held (`heldClaim`) and the capture stays `pending`
+ * on the camera ("Scanned ✓ identifying…") until the resolve leg reports, and
+ * then it settles with THE NAME TODAY'S LATE CORRECTION WOULD HAVE LEFT ON THE
+ * ROW: the ladder's confident answer when it names a different card, otherwise
+ * the hash's. So the final identity is the same either way; only WHEN a name is
+ * first shown changes, and a wrong one never is. The one place the two settings
+ * end differently is the fuse: a held claim whose resolve leg never reports
+ * by `IDENTITY_BACKSTOP_MS` settles `needs-you` (asking, the hash's card first
+ * in the picker) instead of naming the hash's card unconfirmed.
+ *
+ * What it costs: the resolve leg's remaining latency on every hash-named
+ * capture. The numbers and the owner's call are in
+ * `decisions/2026/2026-12-05-scanner-hold-the-hash-claim-until-the-resolve-leg-reports.md`.
+ */
+export const HOLD_HASH_CLAIM: boolean = false
+
+export interface ReduceOptions {
+  /** Defaults to `HOLD_HASH_CLAIM`. Tests and the bench pass it explicitly. */
+  holdHashClaim?: boolean
 }
 // NO `engaged` FIELD, AND THAT IS THE 2026-09-06 REVERSAL SHOWING THROUGH.
 //
@@ -457,6 +497,7 @@ export function initialIdentity(): IdentityState {
     lateAnswerDropped: false,
     resolveVerdict: null,
     embed: null,
+    heldClaim: null,
   }
 }
 
@@ -567,6 +608,9 @@ export function rowMeter(
  */
 function settleOrWait(s: IdentityState): IdentityState {
   if (!s.phashSettled || !s.resolveSettled) return s
+  // A HELD hash claim (`HOLD_HASH_CLAIM`) that the resolve leg did not
+  // overrule: the hash's name, exactly what today's row would keep.
+  if (s.heldClaim) return { ...s, phase: 'confident', match: s.heldClaim, by: 'phash' }
   return { ...s, phase: 'needs-you' }
 }
 
@@ -576,6 +620,21 @@ function settleOrWait(s: IdentityState): IdentityState {
  * so a caller can skip the re-render on `next === prev`).
  */
 export function reduceIdentity(s: IdentityState, e: IdentityEvent): IdentityState {
+  return reduce(s, e, HOLD_HASH_CLAIM)
+}
+
+/**
+ * The same machine with `HOLD_HASH_CLAIM` set explicitly — for the tests and
+ * the bench, which score both settings. A factory rather than a third
+ * parameter, because `events.reduce(reduceIdentity, …)` would pass the index
+ * there.
+ */
+export function reduceIdentityWith(opts: ReduceOptions): (s: IdentityState, e: IdentityEvent) => IdentityState {
+  const hold = opts.holdHashClaim ?? HOLD_HASH_CLAIM
+  return (s, e) => reduce(s, e, hold)
+}
+
+function reduce(s: IdentityState, e: IdentityEvent, hold: boolean): IdentityState {
   // TERMINAL. A confident thumbnail is already flying to the list and the list
   // owns it from there — including the narrowing's own late correction, which
   // goes through `narrowedIdentity` against the ROW, where it can see whether a
@@ -634,6 +693,11 @@ export function reduceIdentity(s: IdentityState, e: IdentityEvent): IdentityStat
         phashSettled: true,
       }
       const top = gated?.matched ? gated.matches[0] : undefined
+      // HELD (`HOLD_HASH_CLAIM`): the resolve leg is still out, so the claim
+      // waits for it instead of naming the capture now. With the leg already
+      // in (it answered first and did not name the card), there is nothing
+      // left to wait for and the claim settles as it always has.
+      if (top && hold && !s.resolveSettled) return { ...next, heldClaim: identityFromMatch(top) }
       if (top) return { ...next, phase: 'confident', match: identityFromMatch(top), by: 'phash' }
       return settleOrWait(next)
     }
@@ -662,6 +726,10 @@ export function reduceIdentity(s: IdentityState, e: IdentityEvent): IdentityStat
         embed: e.embed ? { outcome: e.embed.outcome, ms: e.embed.ms } : s.embed,
       }
       const top = resolvedIdentity(e.resolved)
+      // A held hash claim the ladder AGREES with keeps the hash's identity and
+      // meter — `narrowedIdentity` leaves a row alone when the card ids match,
+      // so this is the row today's path ends on too.
+      if (top && s.heldClaim?.cardId === top.cardId) return { ...next, phase: 'confident', match: s.heldClaim, by: 'phash' }
       if (top) return { ...next, phase: 'confident', match: identityFromResolve(top), by: 'printing' }
       return settleOrWait(next)
     }
@@ -852,6 +920,11 @@ export function identityRecord(s: IdentityState, msToResolve: number): Record<st
       // the two above, until a resolve answer has landed.
       printingOpen: s.resolveVerdict ? s.resolveVerdict.printingOpen === true : null,
       cardId: s.match?.cardId ?? null,
+      // The card the hash claimed while `HOLD_HASH_CLAIM` held it, whatever the
+      // capture became (null when nothing was held, which is every capture with
+      // the flag off). `hashClaim` != `cardId` is a wrong name the hold kept off
+      // the screen.
+      hashClaim: s.heldClaim?.cardId ?? null,
       msToResolve: Math.round(msToResolve),
     },
   }
