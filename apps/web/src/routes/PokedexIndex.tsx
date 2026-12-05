@@ -220,8 +220,11 @@ export function PokedexIndex() {
   // filter is a view of this page, not a place to go Back to.
   const search = useSearch({ from: '/pokedex' })
   const navigate = useNavigate({ from: '/pokedex' })
+  // Merged into the search AS IT IS when the navigation runs, not as it was
+  // when this render captured it: the box's debounced write lands up to 300ms
+  // late, and from a stale copy it would undo a generation tapped meanwhile.
   const patch = (p: Partial<DexSearch>) =>
-    navigate({ search: { ...search, ...p } as never, replace: true, resetScroll: false })
+    navigate({ search: ((prev: DexSearch) => ({ ...prev, ...p })) as never, replace: true, resetScroll: false })
   // For the species page's back pill, which is a link and not history.back().
   useEffect(() => rememberDexSearch(search), [search.gen, search.own, search.q])
   const signedOut = useSignedIn() === false

@@ -60,10 +60,16 @@ export function SearchResults() {
   const search = useSearch({ from: '/search' })
   const navigate = useNavigate({ from: '/search' })
 
+  // Merged into the search AS IT IS when the navigation runs: the box's
+  // debounced write lands up to 300ms late, and from the copy this render
+  // captured it would undo a sort chosen meanwhile.
   const patch = (p: Partial<GlobalSearch>) => {
-    const next: GlobalSearch = { ...search, ...p }
-    if (p.q !== undefined || p.sort || p.dir) next.page = 1
-    navigate({ search: next as never, resetScroll: false, replace: isTypingPatch(p) })
+    const merge = (prev: GlobalSearch): GlobalSearch => {
+      const next: GlobalSearch = { ...prev, ...p }
+      if (p.q !== undefined || p.sort || p.dir) next.page = 1
+      return next
+    }
+    navigate({ search: merge as never, resetScroll: false, replace: isTypingPatch(p) })
   }
 
   // Local input state so typing stays responsive; the URL is the source of

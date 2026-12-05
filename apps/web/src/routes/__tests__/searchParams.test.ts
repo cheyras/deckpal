@@ -92,3 +92,12 @@ test('the set, list and search pages replace the history entry while the box is 
     assert.ok(src.includes('replace: isTypingPatch(p)'), `${page} must not push a history entry per typing pause`)
   }
 })
+
+test('a debounced search write merges into the CURRENT search, not the render that scheduled it', async () => {
+  const fs = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+  const src = (page: string) => fs.readFileSync(fileURLToPath(new URL(`../${page}.tsx`, import.meta.url)), 'utf8')
+  assert.match(src('PokedexIndex'), /navigate\(\{ search: \(\(prev: DexSearch\) => \(\{ \.\.\.prev, \.\.\.p \}\)\) as never/)
+  assert.match(src('SearchResults'), /const merge = \(prev: GlobalSearch\): GlobalSearch =>/)
+  assert.match(src('SearchResults'), /navigate\(\{ search: merge as never/)
+})
