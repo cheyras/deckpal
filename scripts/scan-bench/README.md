@@ -149,6 +149,26 @@ colour cast, noise and the quad detector's corner error. They do not model foil,
 sleeves, fingers, or a quad that lands inside the card, so their numbers show
 whether a mechanism exists, not how often it fires.
 
+## The strip re-read: more frames of one card (`--strip-frames`)
+
+The device reads the number strip off later frames of the card it just took
+when the capture's own read found no number pair, and believes only a pair two
+frames agree on (`apps/web/src/scan/ui/stripReread.ts`, `ocr/stripVote.ts`).
+The datasets hold one frame per capture, so `--strip-frames` says what stands
+in for the later ones (`stripFrames.ts`):
+
+```bash
+node --import tsx scripts/scan-bench/bench.ts --strip-frames jitter:4:4 --label <name>   # re-warps of the crop, corners moved N(0, 4 px)
+SCAN_BENCH_DIR=$S node --import tsx scripts/scan-bench/bench.ts --strip-frames siblings:4 --label <name>   # synth.py's other variants of the card
+```
+
+`jitter` frames share the capture's blur and glare, which makes them the hard
+case for a vote (a misread can repeat) and understates the gain. `siblings`
+are independent draws, an optimistic bound. Each run adds the OCR fields
+themselves to the summary (number pair and set code, right / wrong / none,
+before and after the vote). Real consecutive frames come from the video replay
+(`video/README.md`, `--rereads` and `strip_vote.ts`).
+
 ## The acceptance test: the owner's own session (`field-session.mjs`)
 
 Offline numbers are evidence, not the verdict. Every earlier round reported a

@@ -79,7 +79,7 @@
 // putting them in the same list.
 
 import { ApiError, api, type ScanMatch, type ScanResolveResponse, type ScanVectorMatch } from '../../lib/api'
-import type { OcrRead } from '../ocr'
+import type { OcrRead, StripFields } from '../ocr'
 import { deadlineSignal } from './deadline'
 import { resolvedIdentity } from './identity'
 import { toResolveBody } from './resolveFields'
@@ -138,6 +138,24 @@ export async function readCardFields(blob: Blob): Promise<OcrRead | null> {
     // at 229×320 the number reads 0 % on PERFECT input and the configs that read
     // the most numbers read most of them WRONG (REPORT.md §2.1).
     return await readCard(bitmap, bitmap.width, bitmap.height)
+  } catch {
+    return null
+  } finally {
+    bitmap?.close?.()
+  }
+}
+
+/**
+ * STEP ONE, AGAIN — the strip band of a LATER frame of the same card, for the
+ * strip vote (`stripReread.ts`). Same never-throws contract as `readCardFields`:
+ * a frame that could not be read is a frame that read nothing.
+ */
+export async function readStripFields(blob: Blob): Promise<StripFields | null> {
+  let bitmap: ImageBitmap | null = null
+  try {
+    const { readStrip } = await import('../ocr')
+    bitmap = await createImageBitmap(blob)
+    return await readStrip(bitmap, bitmap.width, bitmap.height)
   } catch {
     return null
   } finally {

@@ -123,6 +123,7 @@
 // instead, and that file calls it.
 import type { ScanCandidate, ScanMatch, ScanResolveMatch, ScanResponse, ScanResolveResponse } from '../../lib/api'
 import type { OcrRead } from '../ocr/pipeline'
+import type { StripVote } from '../ocr/stripVote'
 import { gateScanResponse } from './tieGate'
 import type { EmbedEvidence } from './vectorEvidence'
 
@@ -810,6 +811,10 @@ export function identityRecord(s: IdentityState, msToResolve: number): Record<st
             setCode: s.read.setCode ?? null,
           }
         : null,
+      // THE STRIP VOTE (stripReread.ts): present only when the capture's own
+      // strip read no pair and later frames were read — how many, how many
+      // agreed, and whether the agreed pair went into `ocrRead` above.
+      stripVote: (s.read as (OcrRead & { stripVote?: StripVote }) | null)?.stripVote ?? null,
       // THE IMAGE RUNG'S TWO COLUMNS, riding the record exactly as `ocrMs`
       // does. `resolvedBy` already reports `vector` and `corroborated` when the
       // ladder answers on them — it is a passthrough of whatever the endpoint

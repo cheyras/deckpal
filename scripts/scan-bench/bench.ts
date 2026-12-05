@@ -5,6 +5,12 @@
  *
  *   node --import tsx scripts/scan-bench/bench.ts [--ocr off] [--fusion off]
  *        [--guard off] [--model-id <id>] [--vectors <embed tag>] [--datasets a,b] [--out <dir>] [--label <name>]
+ *        [--strip-frames jitter:K:SIGMA | siblings:K]
+ *
+ * --strip-frames turns on the device's STRIP RE-READ (scan/ui/stripReread.ts):
+ * when a capture's read found no number pair, K more frames of the same card
+ * (`stripFrames.ts` says what stands in for them) are read strip-only and voted
+ * on (`ocr/stripVote.ts` combineStripReads), exactly as the device does.
  *
  * --model-id picks whose gate applies (default: the shipped EMBED_MODEL_ID) and
  * --vectors defaults to that model's precomputed vectors; a mismatched pair is refused.
@@ -38,11 +44,15 @@ import type { ScanResolveResponse, ScanResponse } from '../../apps/web/src/lib/a
 import type { OcrRead } from '../../apps/web/src/scan/ocr/pipeline.js'
 import { identityOutcome, initialIdentity, reduceIdentity, type IdentityState } from '../../apps/web/src/scan/ui/identity.js'
 import { toResolveBody } from '../../apps/web/src/scan/ui/resolveFields.js'
+import { combineStripReads, type StripFields } from '../../apps/web/src/scan/ocr/stripVote.js'
+import { pickRereadFrames, REREAD_DEFAULTS } from '../../apps/web/src/scan/ui/stripReread.js'
 import { EMBED_K } from '../../apps/web/src/scan/ui/vectorEvidence.js'
 import { EMBED_MODEL_ID } from '../../packages/matching/src/input-spec.js'
 import { CONFIDENT_MAX } from './constants.js'
 import { assertMirror, BENCH_DIR, listDatasets, loadCatalog, loadDataset, type BenchRow } from './data.js'
-import { readCard } from './ocr.js'
+import { codeVerdict, pairVerdict, printedKey, type Verdict } from './fieldTruth.js'
+import { readCard, readStrip } from './ocr.js'
+import { jitterFrames, parseStripFrames } from './stripFrames.js'
 import { phashQuery } from './phash.js'
 import { makePort } from './port.js'
 
@@ -90,6 +100,7 @@ const VECTOR_K = Number(arg('vector-k', String(EMBED_K))) // what the device ask
 // The dHash distance at or under which the priors may VETO a printed key
 // (`priorsContradict`). Production passes router.ts CONFIDENT_MAX.
 const PHASH_VETO = Number(arg('phash-veto', String(CONFIDENT_MAX)))
+const STRIP_FRAMES = parseStripFrames(arg('strip-frames'))
 
 assertMirror()
 const cat = loadCatalog()
@@ -114,12 +125,12 @@ async function asCapture(r: BenchRow): Promise<{ jpeg: Buffer; full: boolean }> 
   return { jpeg, full }
 }
 
-async function ocrCached(jpeg: Buffer): Promise<OcrRead | null> {
-  const file = path.join(CACHE, 'ocr', ocrSourceHash, `${sha(jpeg)}.json`)
+async function ocrCached(jpeg: Buffer, kind: 'card' | 'strip' = 'card'): Promise<OcrRead | null> {
+  const file = path.join(CACHE, kind === 'card' ? 'ocr' : 'ocr-strip', ocrSourceHash, `${sha(jpeg)}.json`)
   if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'))
   let read: OcrRead | null = null
   try {
-    read = await readCard(jpeg)
+    read = kind === 'card' ? await readCard(jpeg) : await readStrip(jpeg)
   } catch (e) {
     console.warn('ocr failed:', (e as Error).message)
   }
@@ -206,12 +217,43 @@ interface RowResult {
   vectorSim: number | null
   vectorMargin: number | null
   ocr: { name?: string | null; number?: string | null; denominator?: string | null; setCode?: string | null; pass?: string } | null
+  /** The capture's own read, before the strip vote (= `ocr` without --strip-frames). */
+  single: { number?: string | null; denominator?: string | null; setCode?: string | null } | null
+  stripVote: unknown
+  /** The read's printed key against the truth (full-res cards only): the read
+   *  used, and the capture's own. */
+  pair: Verdict | null
+  code: Verdict | null
+  singlePair: Verdict | null
+  singleCode: Verdict | null
+}
+
+/** Rows of one physical card, for `--strip-frames siblings:K`. */
+const siblingsOf = new Map<string, BenchRow[]>()
+
+/** The strip re-read's frames for a row, read as the device reads them. */
+async function stripReads(r: BenchRow, jpeg: Buffer): Promise<(StripFields | null)[]> {
+  if (!STRIP_FRAMES) return []
+  let frames: Buffer[] = []
+  if (STRIP_FRAMES.kind === 'jitter') frames = await jitterFrames(jpeg, r.id, STRIP_FRAMES.k, STRIP_FRAMES.sigma)
+  else {
+    const sibs = (siblingsOf.get(`${r.dataset}|${r.physicalId}`) ?? []).filter((x) => x.id !== r.id).slice(0, STRIP_FRAMES.k)
+    for (const x of sibs) frames.push((await asCapture(x)).jpeg)
+  }
+  // The device's frame plan over them, one every 300 ms from the shutter.
+  const picked = pickRereadFrames(frames.map((f, i) => ({ f, dtMs: 300 * (i + 1), sharpness: null })), REREAD_DEFAULTS)
+  const out: (StripFields | null)[] = []
+  for (const { f } of picked) out.push(await ocrCached(f, 'strip'))
+  return out
 }
 
 async function runRow(r: BenchRow): Promise<RowResult> {
   const { jpeg, full } = await asCapture(r)
   const ph = await phashQuery(jpeg, 5)
-  const read = OCR_ON ? await ocrCached(jpeg) : null
+  const single = OCR_ON ? await ocrCached(jpeg) : null
+  // THE STRIP RE-READ: only when the capture's own read found no number pair
+  // (stripReread.ts `settle`), and only through the shipped vote.
+  const read = OCR_ON && STRIP_FRAMES && !single?.number ? combineStripReads(single, await stripReads(r, jpeg)) : single
   const vec = FUSION_ON ? vectorsFor(r.id, full) : []
 
   let s: IdentityState = initialIdentity()
@@ -256,6 +298,13 @@ async function runRow(r: BenchRow): Promise<RowResult> {
     vectorSim: vec[0]?.similarity ?? null,
     vectorMargin: vec[1] ? vec[0]!.similarity - vec[1].similarity : null,
     ocr: read ? { name: read.name, number: read.number, denominator: read.denominator, setCode: read.setCode, pass: read.pass } : null,
+    single: single ? { number: single.number, denominator: single.denominator, setCode: single.setCode } : null,
+    stripVote: (read as { stripVote?: unknown } | null)?.stripVote ?? null,
+    ...(() => {
+      const keys = r.kind === 'card' ? r.truth.flatMap((t) => printedKey(cat, t) ?? []) : []
+      if (!keys.length || !full) return { pair: null, code: null, singlePair: null, singleCode: null }
+      return { pair: pairVerdict(read, keys), code: codeVerdict(read, keys), singlePair: pairVerdict(single, keys), singleCode: codeVerdict(single, keys) }
+    })(),
   }
 }
 
@@ -276,8 +325,24 @@ function summarise(rows: RowResult[], title: string): string[] {
     const k = r.by === 'printing' && r.resolvedBy ? r.resolvedBy : (r.by ?? '?')
     by[k] = (by[k] ?? 0) + 1
   }
+  const fieldLine = (label: string, k: 'pair' | 'code' | 'singlePair' | 'singleCode') => {
+    const t = { right: 0, wrong: 0, none: 0 }
+    for (const r of cards) {
+      const v = r[k]
+      if (v) t[v]++
+    }
+    return `  ${label} right ${t.right} wrong ${t.wrong} none ${t.none}`
+  }
   return [
     `${title}: ${cards.length} cards, ${negs.length} negatives/backs`,
+    ...(STRIP_FRAMES
+      ? [
+          fieldLine('OCR pair, capture read   ', 'singlePair'),
+          fieldLine('OCR pair, with strip vote', 'pair'),
+          fieldLine('OCR code, capture read   ', 'singleCode'),
+          fieldLine('OCR code, with strip vote', 'code'),
+        ]
+      : [fieldLine('OCR pair (full-res)', 'pair'), fieldLine('OCR code (full-res)', 'code')]),
     `  AUTO-ID   ${right.length}/${cards.length}  ${pct(right.length, cards.length)}`,
     `  WRONG     ${conf.length - right.length}/${conf.length}  ${pct(conf.length - right.length, conf.length)} of confident answers`,
     `  NEG-FALSE ${negConf.length}/${negs.length}`,
@@ -295,6 +360,12 @@ const all: RowResult[] = []
 // the numbers.
 const seenCrops = new Set<string>()
 let duplicates = 0
+for (const ds of DATASETS) {
+  for (const r of loadDataset(ds)) {
+    const k = `${r.dataset}|${r.physicalId}`
+    siblingsOf.set(k, [...(siblingsOf.get(k) ?? []), r])
+  }
+}
 for (const ds of DATASETS) {
   const rows = loadDataset(ds).filter((r) => r.kind !== 'exclude')
   process.stdout.write(`${ds}: ${rows.length} rows `)
