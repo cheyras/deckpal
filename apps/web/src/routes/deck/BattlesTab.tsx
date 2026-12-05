@@ -138,7 +138,10 @@ function LogRow({ deckId, log, onDelete }: { deckId: string; log: BattleLogSumma
                     <h3 id={`${panelId}-review`} className={SECTION_HEADING}>
                       Deck-E's review
                     </h3>
-                    <div className="mt-[6px] min-w-0 [overflow-wrap:anywhere]">
+                    {/* `break-word`, not `anywhere`: both wrap a long URL, but
+                        `anywhere` also let a table's columns shrink until its
+                        words broke mid-word ("Draga/pult") on a phone. */}
+                    <div className="mt-[6px] min-w-0 break-words">
                       <MarkdownView markdown={log.reviewMd} compact />
                     </div>
                   </section>
