@@ -556,10 +556,14 @@ export function FeedEntryCard({
           // lives. Same component, same three slots — title, the OCR hint chip,
           // and the way out — so the ask cannot drift between the two rulings.
           title={needsInput ? 'Which card is this?' : undefined}
+          // The catalogue search box (O4, 2026-12-05): the way to a card no
+          // group offers. The read is a chip beside it, no longer drawn with a
+          // search icon that looked like an input and was not one.
+          searchable
           hint={
             needsInput && ocrHint ? (
               <div className="mx-[6px] mb-[6px] inline-flex items-center gap-[5px] rounded-full bg-surface-tertiary px-[8px] py-[3px] text-[11px] font-semibold text-text-secondary">
-                <Icon name="search" size={11} /> {ocrHint}
+                {ocrHint}
               </div>
             ) : null
           }
