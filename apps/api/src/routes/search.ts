@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { canonicalEnergyText, canonicalEnergyTextSql } from '@deckpal/db/energyText';
 import { cardImages, q, q1, toMajor } from '../db.js';
-import { asyncHandler, badRequest, catalogCache, clampInt, oneOf, str, strList } from '../http.js';
+import { asyncHandler, badRequest, catalogCache, clampInt, escapeLike, oneOf, str, strList } from '../http.js';
 import { raritySortSql } from '../rarity.js';
 import { formatPoolSql, poolRule, LEGALITY_FORMATS } from '../deck/index.js';
 
@@ -128,16 +128,20 @@ searchRouter.get(
     // "Fire Energy" also finds the printings that say "{R} Energy" (@deckpal/db/energyText). Only the
     // EFFECT column is folded (gated, so symbol-free rows skip it); attack/Ability names never carry
     // symbols and are compared as stored. Pinned by src/__tests__/search-energy-text.test.ts.
-    if (attack) where.push(`EXISTS (SELECT 1 FROM card_attack a WHERE a.card_id = c.id AND (a.name ILIKE ${p(`%${canonicalEnergyText(attack)}%`)} OR ${canonicalEnergyTextSql('a.effect')} ILIKE $${params.length}))`);
-    if (ability) where.push(`EXISTS (SELECT 1 FROM card_ability ab WHERE ab.card_id = c.id AND (ab.name ILIKE ${p(`%${canonicalEnergyText(ability)}%`)} OR ${canonicalEnergyTextSql('ab.effect')} ILIKE $${params.length}))`);
+    if (attack) where.push(`EXISTS (SELECT 1 FROM card_attack a WHERE a.card_id = c.id AND (a.name ILIKE ${p(`%${escapeLike(canonicalEnergyText(attack))}%`)} OR ${canonicalEnergyTextSql('a.effect')} ILIKE $${params.length}))`);
+    if (ability) where.push(`EXISTS (SELECT 1 FROM card_ability ab WHERE ab.card_id = c.id AND (ab.name ILIKE ${p(`%${escapeLike(canonicalEnergyText(ability))}%`)} OR ${canonicalEnergyTextSql('ab.effect')} ILIKE $${params.length}))`);
     if (artist.length) where.push(`c.illustrator = ANY(${p(artist)})`);
     // Accent-insensitive name match: unaccent() folds diacritics on both sides
     // so "Poke" matches "Pokémon" (é ↔ e). local_id/number_sort are ASCII.
-    if (search) where.push(`(unaccent(c.name) ILIKE unaccent(${p(`%${search}%`)}) OR c.local_id ILIKE $${params.length} OR c.number_sort ILIKE $${params.length})`);
+    if (search) where.push(`(unaccent(c.name) ILIKE unaccent(${p(`%${escapeLike(search)}%`)}) OR c.local_id ILIKE $${params.length} OR c.number_sort ILIKE $${params.length})`);
     const inPool = legal ? formatPoolSql(legal, p) : null;
     if (inPool) where.push(inPool);
 
-    const orderSql = `ORDER BY ${SORT_COLUMNS[sort]} ${dir === 'desc' ? 'DESC' : 'ASC'} NULLS LAST, c.number_sort ASC`;
+    // The order must END IN A UNIQUE KEY. number_sort is shared by thousands of cards across sets
+    // (every set has an "001"), and LIMIT/OFFSET over an order with ties lets Postgres hand the
+    // tied rows out differently on each request -- pages then repeat some cards and never show
+    // others (src/__tests__/search-paging.test.ts has the live numbers).
+    const orderSql = `ORDER BY ${SORT_COLUMNS[sort]} ${dir === 'desc' ? 'DESC' : 'ASC'} NULLS LAST, c.number_sort ASC, c.id ASC`;
     const limitIdx = p(pageSize);
     const offsetIdx = p(offset);
 
@@ -164,7 +168,21 @@ searchRouter.get(
       params,
     );
 
-    const totalRows = rows.length ? Number(rows[0]!.total_rows) : 0;
+    // count(*) OVER() rides on the rows, so a page past the end carries no total at all. Reporting
+    // that as 0 told the caller nothing matched; count the same filter instead (page 1 with no
+    // rows IS a real zero and costs no second query). LIMIT and OFFSET are the last two params.
+    let totalRows = rows.length ? Number(rows[0]!.total_rows) : 0;
+    if (!rows.length && page > 1) {
+      const counted = await q1<{ n: string }>(
+        `SELECT count(*) AS n
+           FROM browsable_card c
+           JOIN card_set cs ON cs.id = c.set_id
+           JOIN series ser ON ser.id = cs.series_id
+          WHERE ${where.join(' AND ')}`,
+        params.slice(0, -2),
+      );
+      totalRows = Number(counted?.n ?? 0);
+    }
     catalogCache(res, 120);
 
     let facets: Record<string, unknown> | undefined;

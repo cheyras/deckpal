@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { cardImages, q, q1, toMajor } from '../db.js';
-import { asyncHandler, catalogOrUserCache, clampInt, notFound, oneOf, str, strList } from '../http.js';
+import { asyncHandler, catalogOrUserCache, clampInt, escapeLike, notFound, oneOf, str, strList } from '../http.js';
 import { optionalUserId } from '../identity.js';
 import { setChromeUrl } from '../images/setChrome.js';
 import { pct } from '../insights/trainerLevel.js';
@@ -188,7 +188,7 @@ setsRouter.get(
     ];
     let searchSql = '';
     if (search) {
-      params.push(`%${search}%`);
+      params.push(`%${escapeLike(search)}%`);
       // Accent-insensitive name match: unaccent() folds diacritics on both sides
       // so "Poke" matches "Pokémon" (é ↔ e). local_id/number_sort are ASCII.
       searchSql = `AND (unaccent(c.name) ILIKE unaccent($${params.length}) OR c.local_id ILIKE $${params.length} OR c.number_sort ILIKE $${params.length})`;

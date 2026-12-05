@@ -136,6 +136,15 @@ export function str(v: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * A user-typed term made literal for LIKE / ILIKE: `%` and `_` are wildcards there and backslash is
+ * the default escape character, so unescaped a search for "%" or "_" matched every row and one for
+ * a lone backslash matched nothing. Wrap the result in your own `%…%`.
+ */
+export function escapeLike(term: string): string {
+  return term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
 /** A repeatable param: ?variant=a&variant=b or a single ?variant=a. */
 export function strList(v: unknown): string[] {
   if (typeof v === 'string') return v.length ? [v] : [];
