@@ -1364,7 +1364,9 @@ Paste a decklist and create a new deck from it. Body `{ "text" (required, ≤200
 "writeSource"? (writer attribution, since `source` is taken), "formatCode"|
 "format"?, "glcType"?, "name"? (default "Imported Deck"), "dryRun"? }`. Mass Entry set codes
 (a third namespace — TCGplayer abbrevs) are resolved by name only. Same print on
-two lines is summed (clamped to 60). A non-dry-run import with ANY unresolved line
+two lines is summed (clamped to 60). More than 120 card lines is a `400` before any
+line is resolved, and a line whose count is 0 is reported as an unparseable line
+rather than read as a card. A non-dry-run import with ANY unresolved line
 writes nothing and returns `400` naming those lines (2026-09-29: they used to be
 dropped silently); the dry run below still reports them for the dialog to fix or
 remove; the web dialog removes the lines the reader chose to skip before it
