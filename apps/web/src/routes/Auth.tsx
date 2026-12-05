@@ -25,6 +25,7 @@ import {
   passwordProblem,
 } from '../lib/authErrors'
 import { AuthCard, AuthPage, CTA_GHOST, SubmitButton } from './auth/authUi'
+import { useRefocusOnFailure } from './auth/useRefocusOnFailure'
 import { Field } from '../components/ui/Field'
 import { FormAlert } from '../components/ui/FormAlert'
 import { StatusPanel } from '../components/ui/StatusPanel'
@@ -79,6 +80,8 @@ export function Auth() {
   const [formError, setFormError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState<'signup' | 'forgot' | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const refocus = useRefocusOnFailure(formRef)
 
   // Switching tabs must not carry the previous attempt's failure with it.
   useEffect(() => {
@@ -126,7 +129,10 @@ export function Auth() {
     setEmailError(emailIssue)
     setPasswordError(passwordIssue)
     setFormError(null)
-    if (emailIssue || passwordIssue) return
+    if (emailIssue || passwordIssue) {
+      refocus()
+      return
+    }
 
     setLoading(true)
     try {
@@ -171,6 +177,7 @@ export function Auth() {
       }
     } catch (err: unknown) {
       setFormError(friendlyAuthError(err))
+      refocus()
     } finally {
       setLoading(false)
     }
@@ -226,7 +233,7 @@ export function Auth() {
           title="Reset your password"
           subtitle="Enter the email you signed up with and we'll send you a link to set a new password."
         >
-          <form onSubmit={handleSubmit} noValidate>
+          <form ref={formRef} onSubmit={handleSubmit} noValidate>
             {formError && <FormAlert kind="error">{formError}</FormAlert>}
             <Field
               label="Email"
@@ -304,6 +311,7 @@ export function Auth() {
         </div>
 
         <form
+          ref={formRef}
           id="auth-tabpanel"
           role="tabpanel"
           aria-labelledby={mode === 'signup' ? 'auth-tab-signup' : 'auth-tab-signin'}

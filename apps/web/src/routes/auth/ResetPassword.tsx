@@ -27,7 +27,7 @@
  * before the first microtask does — so reading it here always sees the
  * original URL, while reading it in an effect sometimes would not.
  * ───────────────────────────────────────────────────────────────────────────── */
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearch } from '@tanstack/react-router'
 import { supabase } from '../../lib/supabase'
 import { readSession, updatePasswordBounded } from '../../lib/authSession'
@@ -36,6 +36,7 @@ import { usePageMeta } from '../../lib/seo'
 import { PASSWORD_MIN_LENGTH, friendlyAuthError, passwordProblem } from '../../lib/authErrors'
 import { Spinner } from '../../components/ui'
 import { Field } from '../../components/ui/Field'
+import { useRefocusOnFailure } from './useRefocusOnFailure'
 import { FormAlert } from '../../components/ui/FormAlert'
 import { StatusPanel } from '../../components/ui/StatusPanel'
 import {
@@ -125,6 +126,9 @@ export function ResetPassword() {
     }
   }, [])
 
+  const formRef = useRef<HTMLFormElement>(null)
+  const refocus = useRefocusOnFailure(formRef)
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     if (saving) return
@@ -134,7 +138,10 @@ export function ResetPassword() {
     setPasswordError(pwIssue)
     setConfirmError(confirmIssue)
     setFormError(null)
-    if (pwIssue || confirmIssue) return
+    if (pwIssue || confirmIssue) {
+      refocus()
+      return
+    }
 
     setSaving(true)
     try {
@@ -143,6 +150,7 @@ export function ResetPassword() {
       setPhase('done')
     } catch (err: unknown) {
       setFormError(friendlyAuthError(err))
+      refocus()
     } finally {
       setSaving(false)
     }
@@ -236,7 +244,7 @@ export function ResetPassword() {
   return (
     <AuthPage>
       <AuthCard title="Set a new password" subtitle="Pick something you have not used here before.">
-        <form onSubmit={handleSubmit} noValidate>
+        <form ref={formRef} onSubmit={handleSubmit} noValidate>
           {formError && <FormAlert kind="error">{formError}</FormAlert>}
 
           <Field

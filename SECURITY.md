@@ -47,7 +47,10 @@ tab character, `/\t/evil.example`, survived a hand-written prefix-check
 blocklist, since the WHATWG URL parser's own tab-stripping turns it into a
 cross-origin redirect after a real sign-in). It returns the parsed
 `pathname + search + hash`, never the raw string, so nothing downstream can
-diverge from what was validated.
+diverge from what was validated. It also refuses the sign-in surfaces themselves
+(`/auth`, `/auth/reset`, `/signed-out`, judged on the resolved pathname;
+2026-12-05): `/signed-out` clears any session it finds, so a link to
+`/auth?next=/signed-out` used to sign a visitor in and straight back out.
 
 **Authorization:** Row-Level Security (RLS) policies on every table. Catalog
 data is world-readable. Per-user data (collection, decks, lists, battle logs)
@@ -970,6 +973,16 @@ Oversized bodies are surfaced as a proper `413 payload_too_large` JSON error
 body-parser error used to produce — the same translation `scan/router.ts`
 already did by hand for its own raw-body parser, now done once for every
 `express.json()`-guarded route.
+
+The parser's other refusals are translated the same way (2026-12-05): a body
+that is not valid JSON is `400 bad_request`, not the `500` it used to be, and an
+unsupported charset or Content-Encoding is `415 unsupported_media_type`. The
+parser's own message quotes the offending input and is never sent back. The
+hosted MCP endpoint (`apps/mcp/src/cloud.ts`) has its own 1 MB parser and
+answers its refusals in JSON as well: `400` with the JSON-RPC parse error
+(`-32700`) for a body that is not JSON, `413 payload_too_large` over the limit.
+Before that it fell through to express's HTML error page, which outside
+production prints a stack trace to an unauthenticated caller.
 
 **Verified:** `apps/api/src/__tests__/bodyLimits.test.ts` sends real HTTP
 requests at each boundary (just under / just over each limit) and asserts the

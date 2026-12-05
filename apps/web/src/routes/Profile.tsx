@@ -1,3 +1,4 @@
+import { usePageMeta } from '../lib/seo'
 import { ConversationSharing } from '../components/ConversationSharing'
 import { PtcglName } from '../components/PtcglName'
 import { useAccess } from '../lib/access'
@@ -84,6 +85,9 @@ const TABS = [
 ] as const
 
 export function Profile() {
+  // Without this the tab, the history entry and a screen reader's page
+  // announcement all kept the marketing home page's title.
+  usePageMeta({ title: 'Profile', noindex: true })
   const access = useAccess()
   const navigate = useNavigate()
   const overview = useQuery({ queryKey: ['insights', 'overview'], queryFn: ({ signal }) => api.overview(signal) })

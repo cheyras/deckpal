@@ -259,6 +259,8 @@
   "{\"case\":\"payment-history\",\"width\":390}",
   "{\"case\":\"payment-history-proof\",\"width\":1280}",
   "{\"case\":\"payment-history-proof\",\"width\":390}",
+  "{\"case\":\"failed-submit-keeps-focus-in-form\",\"width\":1440}",
+  "{\"case\":\"failed-submit-keeps-focus-in-form\",\"width\":390}",
   "{\"case\":\"pill-signin-returns-to-next\",\"width\":1440}",
   "{\"case\":\"pill-signin-returns-to-next\",\"width\":390}",
   "{\"case\":\"privacy-footer-link\",\"label\":\"cloud\",\"width\":1280}",

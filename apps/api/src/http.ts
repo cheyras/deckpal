@@ -38,6 +38,15 @@ export function asyncHandler(fn: (req: Request, res: Response) => Promise<unknow
   };
 }
 
+/** body-parser `type` tags that mean "the request body could not be read", and what the caller is told. */
+const BODY_PARSER_REFUSALS: Record<string, { status: number; code: string; message: string } | undefined> = {
+  'entity.parse.failed': { status: 400, code: 'bad_request', message: 'Request body is not valid JSON.' },
+  'request.aborted': { status: 400, code: 'bad_request', message: 'Request body was cut off before it finished.' },
+  'request.size.invalid': { status: 400, code: 'bad_request', message: 'Request body does not match its Content-Length.' },
+  'charset.unsupported': { status: 415, code: 'unsupported_media_type', message: 'Unsupported request charset. Send UTF-8.' },
+  'encoding.unsupported': { status: 415, code: 'unsupported_media_type', message: 'Unsupported Content-Encoding.' },
+};
+
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function errorMiddleware(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
   if (err instanceof ApiError) {
@@ -58,6 +67,18 @@ export function errorMiddleware(err: unknown, _req: Request, res: Response, _nex
   const sized = err as { type?: string; status?: number; statusCode?: number };
   if (sized?.type === 'entity.too.large' || sized?.status === 413 || sized?.statusCode === 413) {
     res.status(413).json({ error: { code: 'payload_too_large', message: 'Request body is too large.' } });
+    return;
+  }
+  // The parser's other refusals are the caller's mistake too, and used to fall
+  // through to the 500 below: a truncated or hand-typed JSON body
+  // (`entity.parse.failed`) told a script author "Internal server error" for
+  // their own typo and logged it as an unhandled server fault. Keyed on
+  // body-parser's own `type` tags, not on a bare 4xx `status`, so an unrelated
+  // error that merely carries a status cannot pick its own response here. The
+  // parser's message is never forwarded: it quotes the offending input.
+  const unreadable = BODY_PARSER_REFUSALS[sized?.type ?? ''];
+  if (unreadable) {
+    res.status(unreadable.status).json({ error: { code: unreadable.code, message: unreadable.message } });
     return;
   }
   // Log the real error server-side; send a generic message to the client.

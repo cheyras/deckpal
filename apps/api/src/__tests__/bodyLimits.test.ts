@@ -303,3 +303,63 @@ describe('SEC-08: /register and /token — the dead-code fix, proven end to end'
     });
   });
 });
+
+describe('a body the parser cannot read is the caller\'s 4xx, never a 500', () => {
+  function fixture(): express.Express {
+    const app = express();
+    app.use(express.json());
+    app.post('/echo', (req, res) => res.status(200).json({ ok: true, body: req.body as unknown }));
+    app.use(errorMiddleware);
+    return app;
+  }
+
+  it('malformed JSON is a 400 bad_request in the API error shape, and is not logged as an unhandled fault', async () => {
+    const logged: unknown[][] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => { logged.push(args); };
+    try {
+      await withServer(fixture(), async (origin) => {
+        const res = await postJson(origin, '/echo', '{"text": "unterminated');
+        assert.equal(res.status, 400, 'a truncated JSON body is the caller\'s mistake, not a server fault');
+        const body = (await res.json()) as { error?: { code?: string; message?: string } };
+        assert.equal(body.error?.code, 'bad_request');
+        assert.match(body.error?.message ?? '', /JSON/);
+        // The parser's own message quotes the offending input; none of it goes back out.
+        assert.doesNotMatch(body.error?.message ?? '', /unterminated/);
+      });
+    } finally {
+      console.error = original;
+    }
+    assert.equal(logged.length, 0, 'a client typo must not page anyone as "[deckpal-api] unhandled"');
+  });
+
+  it('an unsupported charset is a 415, not a 500', async () => {
+    await withServer(fixture(), async (origin) => {
+      const res = await fetch(origin + '/echo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=klingon' },
+        body: '{}',
+      });
+      assert.equal(res.status, 415);
+      const body = (await res.json()) as { error?: { code?: string } };
+      assert.equal(body.error?.code, 'unsupported_media_type');
+    });
+  });
+
+  it('a genuine server fault is still a generic 500', async () => {
+    const app = express();
+    app.get('/boom', () => { throw new Error('secret detail'); });
+    app.use(errorMiddleware);
+    const original = console.error;
+    console.error = () => {};
+    try {
+      await withServer(app, async (origin) => {
+        const res = await fetch(origin + '/boom');
+        assert.equal(res.status, 500);
+        assert.doesNotMatch(await res.text(), /secret detail/);
+      });
+    } finally {
+      console.error = original;
+    }
+  });
+});
