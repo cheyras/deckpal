@@ -45,6 +45,7 @@ import type { OcrRead } from '../../apps/web/src/scan/ocr/pipeline.js'
 import { identityOutcome, initialIdentity, reduceIdentity, type IdentityState } from '../../apps/web/src/scan/ui/identity.js'
 import { toResolveBody } from '../../apps/web/src/scan/ui/resolveFields.js'
 import { combineStripReads, type StripFields } from '../../apps/web/src/scan/ocr/stripVote.js'
+import { resolveVoted } from '../../apps/web/src/scan/ui/stripOverride.js'
 import { pickRereadFrames, REREAD_DEFAULTS } from '../../apps/web/src/scan/ui/stripReread.js'
 import { EMBED_K } from '../../apps/web/src/scan/ui/vectorEvidence.js'
 import { EMBED_MODEL_ID } from '../../packages/matching/src/input-spec.js'
@@ -251,9 +252,10 @@ async function runRow(r: BenchRow): Promise<RowResult> {
   const { jpeg, full } = await asCapture(r)
   const ph = await phashQuery(jpeg, 5)
   const single = OCR_ON ? await ocrCached(jpeg) : null
-  // THE STRIP RE-READ: only when the capture's own read found no number pair
-  // (stripReread.ts `settle`), and only through the shipped vote.
-  const read = OCR_ON && STRIP_FRAMES && !single?.number ? combineStripReads(single, await stripReads(r, jpeg)) : single
+  // THE STRIP RE-READ, through the shipped vote (stripVote.ts). A pair that
+  // outvotes the capture's own is only PROPOSED; `resolveVoted` below keeps it
+  // when the card it resolves to is the one the name or picture point at.
+  const voted = OCR_ON && STRIP_FRAMES ? combineStripReads(single, await stripReads(r, jpeg)) : single
   const vec = FUSION_ON ? vectorsFor(r.id, full) : []
 
   let s: IdentityState = initialIdentity()
@@ -261,17 +263,18 @@ async function runRow(r: BenchRow): Promise<RowResult> {
   const phOpen = GUARD_ON && ph.matched && printingOpenFor(ph.matches[0]?.cardId)
   const phMay = !GUARD_ON || hashMayNameAlone(ph.matches[0]?.cardId)
   s = reduceIdentity(s, { type: 'phash', res: scanResponse(ph.matches, ph.matched && phMay, phOpen) })
-  s = reduceIdentity(s, { type: 'read', read })
-  const body = toResolveBody(read, ph.matches, vec)
-  let resolved: ScanResolveResponse | null = null
-  if (body) {
+  const resolveOnce = async (rd: OcrRead | null): Promise<ScanResolveResponse | null> => {
+    const body = toResolveBody(rd, ph.matches, vec)
+    if (!body) return null
     const outcome = await resolveCard(body.fields, body.priorMatches, port, {
       phashConfidentMax: PHASH_VETO,
       ...(GUARD_ON ? { artSiblings, printedTwins: printedTwinsOf, typeMates: typeMatesOf } : {}),
       ...(FUSION_ON ? { fusion: { vectorMatches: body.vectorMatches ?? [], modelId: MODEL_ID } } : {}),
     })
-    resolved = toWire(outcome)
+    return toWire(outcome)
   }
+  const { read, result: resolved } = await resolveVoted(voted, resolveOnce, (x) => x, [...ph.matches, ...vec])
+  s = reduceIdentity(s, { type: 'read', read })
   s = reduceIdentity(s, { type: 'resolve', resolved })
 
   const outcome = identityOutcome(s) ?? 'pending'
@@ -333,6 +336,19 @@ function summarise(rows: RowResult[], title: string): string[] {
     }
     return `  ${label} right ${t.right} wrong ${t.wrong} none ${t.none}`
   }
+  // Overrides of the capture's own pair: proposed by the vote, then kept or
+  // taken back by the consistency guard (stripOverride.ts), scored against the
+  // printed truth.
+  const overrideLine = () => {
+    const sv = (r: RowResult) => r.stripVote as { overrode?: boolean; rejected?: string } | null
+    const proposed = cards.filter((r) => sv(r)?.overrode)
+    const kept = proposed.filter((r) => !sv(r)?.rejected)
+    const v = (rs: RowResult[], k: 'pair' | 'singlePair', want: Verdict) => rs.filter((r) => r[k] === want).length
+    return (
+      `  override  proposed ${proposed.length} (capture pair right ${v(proposed, 'singlePair', 'right')} wrong ${v(proposed, 'singlePair', 'wrong')}), ` +
+      `kept ${kept.length} (now right ${v(kept, 'pair', 'right')} wrong ${v(kept, 'pair', 'wrong')}), rejected ${proposed.length - kept.length}`
+    )
+  }
   return [
     `${title}: ${cards.length} cards, ${negs.length} negatives/backs`,
     ...(STRIP_FRAMES
@@ -341,6 +357,7 @@ function summarise(rows: RowResult[], title: string): string[] {
           fieldLine('OCR pair, with strip vote', 'pair'),
           fieldLine('OCR code, capture read   ', 'singleCode'),
           fieldLine('OCR code, with strip vote', 'code'),
+          overrideLine(),
         ]
       : [fieldLine('OCR pair (full-res)', 'pair'), fieldLine('OCR code (full-res)', 'code')]),
     `  AUTO-ID   ${right.length}/${cards.length}  ${pct(right.length, cards.length)}`,

@@ -36,6 +36,7 @@ import {
   readStripFields,
   resolveWithOcr,
 } from '../scan/ui/ocrNarrow'
+import { resolveVoted } from '../scan/ui/stripOverride'
 import { createStripRereads } from '../scan/ui/stripReread'
 import {
   identityOutcome,
@@ -1247,10 +1248,9 @@ export function Scan() {
       // The READ only. The narrowing round trip runs behind the identify, once
       // there are `priorMatches` for it to re-rank — see below.
       //
-      // With the strip re-read folded in (stripReread.ts): when this read finds
-      // no number pair, the frames grabbed since the shutter are read and voted
-      // on before the read is handed on — inside the same budget, so the
-      // capture still settles once.
+      // With the strip re-read folded in (stripReread.ts): the frames grabbed
+      // since the shutter are read and voted on before the read is handed on —
+      // inside the same budget, so the capture still settles once.
       if (ocrOnRef.current) stripRereads.open(captureId, result.trackId, performance.now())
       const ocrReadPromise: Promise<OcrRead | null> = ocrOnRef.current
         ? withTimeout(
@@ -1379,7 +1379,18 @@ export function Scan() {
             // `toResolveBody` is the one place that decides whether the pair is
             // worth a round trip, and with no vector it decides exactly what
             // this line used to decide on its own.
-            outcome = await resolveWithOcr(read, res?.matches ?? [], embed.vectorMatches, signal)
+            // A strip vote that outvoted the capture's own pair is kept only if
+            // the card it resolves to is the one the name or picture point at
+            // (stripOverride.ts); otherwise the capture's own read is resolved.
+            const vectors = embed.vectorMatches
+            const voted = await resolveVoted(
+              read,
+              (r) => resolveWithOcr(r, res?.matches ?? [], vectors, signal),
+              (o) => o.resolved,
+              [...(res?.matches ?? []), ...vectors],
+            )
+            if (voted.read !== read) dispatchIdentity(stackItem.id, { type: 'read', read: voted.read })
+            outcome = voted.result
           } finally {
             done()
           }

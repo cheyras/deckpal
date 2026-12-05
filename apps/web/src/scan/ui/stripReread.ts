@@ -15,9 +15,10 @@
 //
 // So: while the episode watches the card it just took, on the same lock, the
 // engine warps up to `maxFrames` more crops of it (`ScanEngine.capture`, the
-// capture's own warp). They are read only if the capture's own read found no
-// number pair, strip band only (`ocr.readStrip`), and the key they agree on is
-// believed (`ocr/stripVote.ts` — one frame alone never is).
+// capture's own warp). They are read strip band only (`ocr.readStrip`), and the
+// key they agree on is believed (`ocr/stripVote.ts` — one frame alone never is;
+// a pair the capture read itself is replaced only when the frames outvote it,
+// and then only if the resolve leg finds it consistent, `stripOverride.ts`).
 //
 // ── WHERE IT SITS, AND WHAT IT COSTS ───────────────────────────────────────
 //
@@ -29,11 +30,12 @@
 // ("it should NOT land as needs you and then upgrade itself") is kept by making
 // the re-read part of the read, not a later answer.
 //
-//   * a read that found its number pair (the shipped recipe's success) pays
-//     NOTHING but the grabs: the frames are dropped unread, and the resolve goes
-//     out exactly when it did;
-//   * otherwise up to `maxFrames` strip reads, sequential, stopped early once a
-//     pair has won, bounded by `deadlineMs` from the shutter.
+//   * frames are read as they arrive, sequentially, and reading stops the
+//     moment more frames could not change the answer (`stripVoteSettled`): a
+//     read that found its own pair usually stops after the first one or two
+//     frames that agree with it; a read with none stops once a pair has won
+//     or none can;
+//   * at most `maxFrames` strip reads, bounded by `deadlineMs` from the shutter.
 //   * each grab is one warp + JPEG encode on the main thread (the capture's own
 //     cost), on a tick where nothing else is captured.
 //
@@ -42,7 +44,7 @@
 // calls `pickRereadFrames`, the same plan).
 
 import type { OcrRead } from '../ocr/pipeline'
-import { combineStripReads, STRIP_AGREE_MIN, voteStrip, type StripFields, type StripVote } from '../ocr/stripVote'
+import { combineStripReads, stripVoteSettled, type StripFields, type VotedRead } from '../ocr/stripVote'
 
 export interface RereadTuning {
   /** Frames grabbed per capture, at most. */
@@ -101,18 +103,11 @@ export function pickRereadFrames<C extends RereadCandidate>(frames: readonly C[]
   return [...frames].sort((a, b) => a.dtMs - b.dtMs).filter((f) => plan.offer(f))
 }
 
-/** Read re-reads in order until the vote cannot change: a pair has won by more
- *  than the frames left could take back, or no pair can reach agreement. */
+/** Read re-reads in order until the vote cannot change (no capture pair): a
+ *  pair has won by more than the frames left could take back, or no pair can
+ *  reach agreement. `stripVoteSettled` with the capture's read is the general form. */
 export function voteSettled(reads: readonly (StripFields | null)[], remaining: number): boolean {
-  const counts = new Map<string, number>()
-  for (const r of reads) {
-    if (!r?.number || !r.denominator) continue
-    const k = `${Number.parseInt(r.number, 10)}/${Number.parseInt(r.denominator, 10)}`
-    counts.set(k, (counts.get(k) ?? 0) + 1)
-  }
-  const [best = 0, runnerUp = 0] = [...counts.values()].sort((a, b) => b - a)
-  if (voteStrip(reads).fields) return best - runnerUp > remaining
-  return best + remaining < STRIP_AGREE_MIN
+  return stripVoteSettled(null, reads, remaining)
 }
 
 /** What the scan screen tells the re-reads on every engine tick. */
@@ -143,9 +138,12 @@ interface Session {
   closed: boolean
   close: () => void
   closedP: Promise<void>
+  /** Resolves when the next grab is pushed (or the session closes). */
+  arrived: Promise<void>
+  wake: () => void
 }
 
-export type VotedRead = OcrRead & { stripVote?: StripVote }
+export type { VotedRead }
 
 export interface StripRereads {
   /** A capture fired on this track: start watching for its re-read frames. */
@@ -153,8 +151,8 @@ export interface StripRereads {
   /** One engine tick. Grabs a frame when the plan wants one. */
   tick(t: RereadTick): void
   /**
-   * The capture's read, with the re-reads' agreed key filled in. Returns at once
-   * (and drops the frames unread) when the capture's read has its number pair.
+   * The capture's read after the vote over the re-reads (`combineStripReads`),
+   * read as they arrive and stopped as soon as more could not change it.
    * Never throws.
    */
   settle(captureId: string, read: OcrRead | null, now: () => number): Promise<VotedRead | null>
@@ -183,10 +181,30 @@ export function createStripRereads(deps: StripRereadDeps, tuning: RereadTuning =
       const closedP = new Promise<void>((r) => {
         close = r
       })
-      const s: Session = { trackId, t0: now, plan: createRereadPlan(tuning), grabs: [], closed: false, close, closedP }
+      const s: Session = {
+        trackId,
+        t0: now,
+        plan: createRereadPlan(tuning),
+        grabs: [],
+        closed: false,
+        close,
+        closedP,
+        arrived: Promise.resolve(),
+        wake: () => {},
+      }
+      const rearm = () => {
+        s.arrived = new Promise<void>((r) => {
+          s.wake = () => {
+            rearm()
+            r()
+          }
+        })
+      }
+      rearm()
       s.close = () => {
         s.closed = true
         close()
+        s.wake()
       }
       sessions.set(captureId, s)
     },
@@ -204,6 +222,7 @@ export function createStripRereads(deps: StripRereadDeps, tuning: RereadTuning =
         if (t.lockedTrackId !== s.trackId) continue
         if (!s.plan.offer({ dtMs: dt, sharpness: t.sharpness })) continue
         s.grabs.push(deps.grab(s.trackId).catch(() => null))
+        s.wake()
         if (s.plan.done(dt)) s.close()
       }
     },
@@ -212,22 +231,33 @@ export function createStripRereads(deps: StripRereadDeps, tuning: RereadTuning =
       const s = sessions.get(captureId)
       if (!s) return read
       try {
-        // RULE 1 of the vote: a read with its pair is used as it is, and pays
-        // nothing more.
-        if (read?.number) return read
         const deadline = s.t0 + tuning.deadlineMs
-        // Let the window finish (or the episode end) before counting frames.
-        if (!s.closed) await within(s.closedP, s.t0 + tuning.windowMs - now(), undefined)
-        s.closed = true
+        const windowEnd = s.t0 + tuning.windowMs
         const reads: (StripFields | null)[] = []
-        for (let i = 0; i < s.grabs.length; i++) {
-          const left = deadline - now()
-          if (left <= 0) break
-          const blob = await within(s.grabs[i]!, left, null)
-          const r = blob ? await within(deps.read(blob), deadline - now(), null) : null
-          reads.push(r)
-          if (voteSettled(reads, s.grabs.length - i - 1)) break
+        // Frames that could still report: the ones grabbed and unread, plus the
+        // ones the plan may yet grab while the window is open.
+        const remaining = () => (s.closed ? s.grabs.length : tuning.maxFrames) - reads.length
+        for (;;) {
+          if (!s.closed && now() >= windowEnd) s.closed = true
+          if (stripVoteSettled(read, reads, remaining())) break
+          if (now() >= deadline) break
+          const i = reads.length
+          if (i < s.grabs.length) {
+            const blob = await within(s.grabs[i]!, deadline - now(), null)
+            reads.push(blob ? await within(deps.read(blob), deadline - now(), null) : null)
+            continue
+          }
+          if (s.closed) break
+          // Wait for the next grab, the session's end or the window's. A wait
+          // that ran out IS the window's end, whatever the clock says.
+          const woke = await within(
+            s.arrived.then(() => true),
+            Math.min(windowEnd, deadline) - now(),
+            false,
+          )
+          if (!woke) s.closed = true
         }
+        s.closed = true
         return combineStripReads(read, reads)
       } catch {
         return read

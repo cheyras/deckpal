@@ -97,16 +97,46 @@ describe('createStripRereads', () => {
     assert.deepEqual(g.grabbed, [7, 7])
   })
 
-  it('a capture read with its number pair returns at once and reads no frame', async () => {
-    const h = harness([pair('083', '086'), pair('083', '086')])
+  it('a capture read with its pair stops as soon as two frames back it (no override is possible)', async () => {
+    const h = harness([pair('082', '086'), pair('082', '086'), pair('083', '086'), pair('083', '086')])
     h.r.open('cap-1', 7, 0)
     h.tick({ now: 300 })
     h.tick({ now: 600 })
     const own = read({ number: '082', denominator: '086', setCode: 'WHT' })
+    // Still open (two more frames could come): capture + 2 = 3 votes, and the
+    // two frames left could reach 2 at most.
     const out = await h.r.settle('cap-1', own, () => 900)
-    assert.equal(out, own)
-    assert.deepEqual(h.readCalls, [])
+    assert.equal(out?.number, '082')
+    assert.equal(out?.setCode, 'WHT')
+    assert.equal((out as { overridden?: unknown }).overridden, undefined)
+    assert.deepEqual(h.readCalls, [0, 1])
     assert.equal(h.r.pending, 0)
+  })
+
+  it('proposes an override when two frames outvote the capture pair, keeping the capture read', async () => {
+    const h = harness([pair('083', '086'), pair('083', '086')])
+    h.r.open('cap-1', 7, 0)
+    h.tick({ now: 300 })
+    h.tick({ now: 600 })
+    h.tick({ now: 3000 }) // past the window: closed
+    const own = read({ number: '082', denominator: '086', setCode: 'WHT' })
+    const out = await h.r.settle('cap-1', own, () => 3000)
+    assert.equal(out?.number, '083')
+    assert.equal(out?.overridden, own)
+    assert.equal(out?.stripVote?.overrode, true)
+    assert.deepEqual(h.readCalls, [0, 1])
+  })
+
+  it('a stalled camera ends the wait at the window, not never', async () => {
+    const r = createStripRereads(
+      { grab: async () => new Blob(['0']), read: async () => pair('082', '086') },
+      { ...REREAD_DEFAULTS, windowMs: 300 },
+    )
+    r.open('cap-1', 7, 0)
+    r.tick({ now: 250, episodeCaptureId: 'cap-1', watching: true, lockedTrackId: 7, sharpness: 500 })
+    // One frame, then no more ticks; the frozen clock never passes the window.
+    const out = await r.settle('cap-1', read(), () => 0)
+    assert.equal(out?.number, null, 'one frame alone is never believed')
   })
 
   it('fills the agreed pair in, and stops reading once the vote is settled', async () => {

@@ -15,9 +15,15 @@
 //
 // ── THE RULES ──────────────────────────────────────────────────────────────
 //
-//  1. The capture's own read is never weakened. A number pair it read is used as
-//     it is today (the reads are only gathered when it read none), so every
-//     capture the shipped recipe already resolves resolves the same way.
+//  1. The capture's own read counts as ONE vote for its own pair. Its pair
+//     stands unless at least STRIP_AGREE_MIN later frames agree on a DIFFERENT
+//     pair (rule 2 and 2b) that also outvotes it — the capture plus every frame
+//     that read the capture's pair. Even then the vote only PROPOSES the
+//     override: the read carries `overridden` (the capture's own read), and the
+//     resolve leg keeps the agreed pair only when the card it resolves to is
+//     the one the read name or the picture already point at
+//     (`scan/ui/stripOverride.ts`, owner ruling 2026-12-05). A vote that agrees
+//     with the capture's pair changes nothing.
 //  2. A re-read pair counts only if at least STRIP_AGREE_MIN frames read the
 //     SAME number and the SAME denominator, and no other pair has as many
 //     votes. One frame alone is never enough, whatever it read.
@@ -53,7 +59,17 @@ export interface StripVote {
   pairs: number
   /** Whether the agreed pair was written into the read. */
   used: boolean
+  /** The agreed pair replaced a DIFFERENT pair the capture read itself
+   *  (proposed; the resolve leg's consistency check may still reject it). */
+  overrode?: true
+  /** The proposed override was taken back: the card its pair resolves to is not
+   *  the one the read name or the picture point at. */
+  rejected?: 'inconsistent'
 }
+
+/** A read after the vote. `overridden` is the capture's own read, present only
+ *  while an override is proposed (rule 1), so the resolve leg can go back to it. */
+export type VotedRead = OcrRead & { stripVote?: StripVote; overridden?: OcrRead }
 
 /**
  * RULE 2b — a re-read pair must look PRINTED: the number zero-padded to the
@@ -80,6 +96,15 @@ function pairKey(f: Pick<OcrFields, 'number' | 'denominator'> | null | undefined
   const d = Number.parseInt(f.denominator, 10)
   if (!Number.isFinite(n) || !Number.isFinite(d)) return null
   return `${n}/${d}`
+}
+
+/** Does a frame's read say the same as the capture's own number (and its
+ *  denominator, when the capture read one)? */
+export function agreesWithCapture(capture: Pick<OcrFields, 'number' | 'denominator'>, f: Pick<OcrFields, 'number' | 'denominator'> | null | undefined): boolean {
+  if (!capture.number || !f?.number) return false
+  if (Number.parseInt(f.number, 10) !== Number.parseInt(capture.number, 10)) return false
+  if (!capture.denominator) return true
+  return !!f.denominator && Number.parseInt(f.denominator, 10) === Number.parseInt(capture.denominator, 10)
 }
 
 /** The majority of `values`, or null on a tie or when there are none. */
@@ -135,21 +160,31 @@ export function voteStrip(reads: readonly (StripFields | null)[]): {
 }
 
 /**
- * The capture's read with the re-reads' agreed key filled in (rule 1: only where
- * the capture read no number). Returns the capture's read unchanged when there is
- * nothing agreed to add, and null only when there was no read and no agreement.
+ * The capture's read after the vote. Where the capture read no number, the
+ * agreed key is filled in. Where it read one, an agreed DIFFERENT pair that
+ * outvotes it is proposed in its place, with the capture's read kept as
+ * `overridden` (rule 1). Returns the capture's read unchanged when there is
+ * nothing to add, and null only when there was no read and no agreement.
  */
-export function combineStripReads(
-  capture: OcrRead | null,
-  rereads: readonly (StripFields | null)[],
-): (OcrRead & { stripVote?: StripVote }) | null {
-  if (capture?.number) return capture
+export function combineStripReads(capture: OcrRead | null, rereads: readonly (StripFields | null)[]): VotedRead | null {
+  if (!rereads.length) return capture
   const { fields, votes, pairs } = voteStrip(rereads)
-  const vote: StripVote = { frames: rereads.length, votes, pairs, used: fields !== null }
-  if (!fields) return capture ? (rereads.length ? { ...capture, stripVote: vote } : capture) : null
+  const vote: StripVote = { frames: rereads.length, votes, pairs, used: false }
+  if (capture?.number) {
+    if (!fields || agreesWithCapture(capture, fields)) return { ...capture, stripVote: vote }
+    const captureVotes = 1 + rereads.filter((r) => agreesWithCapture(capture, r)).length
+    if (votes <= captureVotes) return { ...capture, stripVote: vote }
+    return { ...withKey(capture, fields), stripVote: { ...vote, used: true, overrode: true }, overridden: capture }
+  }
+  if (!fields) return capture ? { ...capture, stripVote: vote } : null
   const base: OcrRead = capture ?? { name: null, number: null, denominator: null, setCode: null, pass: 'roi', ms: 0 }
-  // The capture's own badge text belonged to no number and is dropped; the
-  // agreed key brings its own.
+  return { ...withKey(base, fields), stripVote: { ...vote, used: true } }
+}
+
+/** `base` with the agreed key in place of its own. Its own badge text belonged
+ *  to no number (or to the pair being replaced) and is dropped; the agreed key
+ *  brings its own. */
+function withKey(base: OcrRead, fields: StripFields): OcrRead {
   const { badgeText: _dropped, ...rest } = base
   void _dropped
   return {
@@ -158,6 +193,30 @@ export function combineStripReads(
     denominator: fields.denominator,
     setCode: fields.setCode,
     ...(fields.badgeText ? { badgeText: fields.badgeText } : {}),
-    stripVote: vote,
   }
+}
+
+/**
+ * Can more frames still change what `combineStripReads` returns? True ("settled")
+ * once they cannot: the re-reader stops reading there. `remaining` is how many
+ * more frames could still report.
+ */
+export function stripVoteSettled(capture: OcrRead | null, reads: readonly (StripFields | null)[], remaining: number): boolean {
+  const counts = new Map<string, number>()
+  let captureVotes = 1
+  for (const r of reads) {
+    if (capture?.number && agreesWithCapture(capture, r)) {
+      captureVotes++
+      continue
+    }
+    const k = pairKey(r)
+    if (k) counts.set(k, (counts.get(k) ?? 0) + 1)
+  }
+  const [best = 0, runnerUp = 0] = [...counts.values()].sort((a, b) => b - a)
+  // What a pair must reach to be believed: STRIP_AGREE_MIN, and past the
+  // capture's own votes when the capture read a pair.
+  const need = capture?.number ? Math.max(STRIP_AGREE_MIN, captureVotes + 1) : STRIP_AGREE_MIN
+  const rival = capture?.number ? Math.max(runnerUp, captureVotes) : runnerUp
+  if (best >= need && best > runnerUp) return best - rival > remaining
+  return Math.max(best, 0) + remaining < need
 }

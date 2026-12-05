@@ -219,17 +219,26 @@ for (const { label, t } of plans) {
   const code = tally()
   let gained = 0
   let asked = 0
+  // Overrides of the capture's own pair the vote PROPOSED, scored before the
+  // consistency guard (stripOverride.ts needs the resolve ladder, which this
+  // replay does not run): an upper bound on what the guard could let through.
+  const over = { proposed: 0, right: 0, wrong: 0, wasRight: 0 }
   let framesUsed = 0
   const gains: string[] = []
   for (const c of caps) {
     const s = single.get(`${c.video}/${c.file}`) ?? null
     const picked = pickRereadFrames(c.frames, t)
-    const needed = !s?.number
-    if (needed) asked++
-    const reads = needed ? picked.map((f) => frameRead.get(`${c.video}/${f.file}`) ?? null) : []
+    if (!s?.number) asked++
+    const reads = picked.map((f) => frameRead.get(`${c.video}/${f.file}`) ?? null)
     framesUsed += reads.length
     const v = combineStripReads(s, reads as (StripFields | null)[])
     const pv = pairVerdict(v, c.keys)
+    if (v?.overridden) {
+      over.proposed++
+      if (pv === 'right') over.right++
+      if (pv === 'wrong') over.wrong++
+      if (pairVerdict(s, c.keys) === 'right') over.wasRight++
+    }
     pair[pv]++
     code[codeVerdict(v, c.keys)]++
     if (!s?.number && v?.number) {
@@ -243,7 +252,8 @@ for (const { label, t } of plans) {
   for (const c of caps) avail[Math.min(2, pickRereadFrames(c.frames, t).length)]!++
   console.log(
     `voted ${label.padEnd(22)} pair ${fmt(pair)} | code ${fmt(code)} | ${gained} pairs gained over ${asked} captures that read none, ${framesUsed} frames read` +
-      ` | plan found 0/1/2+ frames on ${avail.join('/')} captures`,
+      ` | plan found 0/1/2+ frames on ${avail.join('/')} captures` +
+      ` | overrides proposed ${over.proposed} (now right ${over.right}, wrong ${over.wrong}; capture was right on ${over.wasRight})`,
   )
   if (process.argv.includes('--show')) for (const g of gains) console.log(`    ${g}`)
 }

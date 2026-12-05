@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import type { OcrRead } from '../pipeline'
-import { combineStripReads, looksPrinted, STRIP_AGREE_MIN, voteStrip, type StripFields } from '../stripVote'
+import { combineStripReads, looksPrinted, STRIP_AGREE_MIN, stripVoteSettled, voteStrip, type StripFields } from '../stripVote'
 
 const read = (over: Partial<OcrRead> = {}): OcrRead => ({
   name: 'Energy Retrieval',
@@ -79,9 +79,46 @@ describe('voteStrip', () => {
 })
 
 describe('combineStripReads', () => {
-  it('rule 1: a capture read with its pair is returned as it is, whatever the frames say', () => {
+  it('rule 1: frames that agree with the capture pair change nothing', () => {
     const r = read({ number: '082', denominator: '086', setCode: 'WHT' })
-    assert.equal(combineStripReads(r, [strip('083', '086'), strip('083', '086')]), r)
+    const v = combineStripReads(r, [strip('082', '086', 'BLK'), strip('082', '086', 'BLK')])
+    assert.equal(v?.number, '082')
+    assert.equal(v?.setCode, 'WHT', 'the capture read is kept as it is')
+    assert.equal(v?.overridden, undefined)
+  })
+
+  it('rule 1: two frames outvoting the capture pair PROPOSE an override, keeping the capture read', () => {
+    const r = read({ number: '028', denominator: '086', setCode: null, badgeText: 'XX' })
+    const v = combineStripReads(r, [strip('082', '086', 'WHT'), strip('082', '086', 'WHT')])
+    assert.equal(v?.number, '082')
+    assert.equal(v?.setCode, 'WHT')
+    assert.equal(v?.badgeText, undefined)
+    assert.equal(v?.name, 'Energy Retrieval')
+    assert.equal(v?.overridden, r)
+    assert.equal(v?.stripVote?.overrode, true)
+  })
+
+  it('rule 1: the capture counts as one vote — a tie with it is no override', () => {
+    const r = read({ number: '028', denominator: '086' })
+    // 082 ×2 against 028 = capture + one frame: 2 vs 2.
+    const v = combineStripReads(r, [strip('082', '086'), strip('082', '086'), strip('028', '086')])
+    assert.equal(v?.number, '028')
+    assert.equal(v?.overridden, undefined)
+    // 082 ×3 against 2: it outvotes.
+    assert.equal(combineStripReads(r, [strip('082', '086'), strip('082', '086'), strip('082', '086'), strip('028', '086')])?.number, '082')
+  })
+
+  it('rule 1: no majority among the frames is no override', () => {
+    const r = read({ number: '028', denominator: '086' })
+    const v = combineStripReads(r, [strip('082', '086'), strip('082', '086'), strip('083', '086'), strip('083', '086')])
+    assert.equal(v?.number, '028')
+    assert.equal(v?.overridden, undefined)
+    assert.equal(v?.stripVote?.used, false)
+  })
+
+  it('rule 1: an override must look printed (rule 2b) — the capture pair need not', () => {
+    const r = read({ number: '35', denominator: '159' })
+    assert.equal(combineStripReads(r, [strip('03', '159'), strip('03', '159'), strip('03', '159')])?.number, '35')
   })
 
   it('fills an agreed pair into a capture read that had only the name', () => {
@@ -112,6 +149,15 @@ describe('combineStripReads', () => {
     assert.equal(v?.name, null)
     assert.equal(v?.number, '082')
     assert.equal(combineStripReads(null, [strip('082', '086')]), null)
+  })
+
+  it('stripVoteSettled: a capture pair settles once no rival can outvote it', () => {
+    const own = read({ number: '082', denominator: '086' })
+    assert.equal(stripVoteSettled(own, [], 4), false, '4 frames could still outvote 1')
+    assert.equal(stripVoteSettled(own, [strip('082', '086')], 3), false, '3 rivals could beat 2')
+    assert.equal(stripVoteSettled(own, [strip('082', '086'), strip('082', '086')], 2), true)
+    assert.equal(stripVoteSettled(own, [strip('083', '086'), strip('083', '086')], 0), true, 'override, nothing left to take it back')
+    assert.equal(stripVoteSettled(own, [strip('083', '086'), strip('083', '086')], 1), false)
   })
 
   it('no re-reads: the capture read, untouched', () => {
