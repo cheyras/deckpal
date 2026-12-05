@@ -14,7 +14,7 @@ import { useSignedIn } from '../lib/session'
 import { SignInPrompt } from '../components/SignInPrompt'
 import { useLateEntrance } from '../lib/lateEntrance'
 import { usePageMeta } from '../lib/seo'
-import { DEX_GENS, type DexOwn, type DexSearch } from './dexSearch'
+import { DEX_GENS, rememberDexSearch, type DexOwn, type DexSearch } from './dexSearch'
 
 type Own = DexOwn
 
@@ -222,6 +222,8 @@ export function PokedexIndex() {
   const navigate = useNavigate({ from: '/pokedex' })
   const patch = (p: Partial<DexSearch>) =>
     navigate({ search: { ...search, ...p } as never, replace: true, resetScroll: false })
+  // For the species page's back pill, which is a link and not history.back().
+  useEffect(() => rememberDexSearch(search), [search.gen, search.own, search.q])
   const signedOut = useSignedIn() === false
   const gen = search.gen
   const setGen = (g: number) => patch({ gen: g })

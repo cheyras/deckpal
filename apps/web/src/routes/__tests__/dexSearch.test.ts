@@ -40,3 +40,12 @@ test('the page reads its filters from the URL, not component state', () => {
   assert.match(page, /useSearch\(\{ from: '\/pokedex' \}\)/)
   assert.doesNotMatch(page, /useState\(0\)\s*\n\s*const \[own, setOwn\]/)
 })
+
+test('the species back pill returns to the dex as it was left', async () => {
+  const { rememberDexSearch, lastDexSearch } = await import('../dexSearch')
+  assert.deepEqual(lastDexSearch(), DEX_SEARCH_DEFAULTS)
+  rememberDexSearch({ gen: 7, own: 'all', q: 'ro' })
+  assert.deepEqual(lastDexSearch(), { gen: 7, own: 'all', q: 'ro' })
+  assert.match(read('../PokedexIndex.tsx'), /rememberDexSearch\(/)
+  assert.match(read('../SpeciesDetail.tsx'), /<BackPill to="\/pokedex" search=\{lastDexSearch\(\)\} label="Pokédex" \/>/)
+})

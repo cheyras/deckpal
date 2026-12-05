@@ -124,7 +124,18 @@ function platePath(w: number): string {
 // The single back control for the whole app. See theme.css `.back-plate` for why
 // the silhouette is one drawn path and not a clipped box. Left padding clears the
 // nose so the chevron never crowds the point.
-export function BackPill({ to, params, label }: { to: string; params?: Record<string, string>; label: string }) {
+export function BackPill({
+  to,
+  params,
+  search,
+  label,
+}: {
+  to: string
+  params?: Record<string, string>
+  /** Search params to go back WITH (the filters the parent page was left on). */
+  search?: object
+  label: string
+}) {
   const uid = useId()
   const clipId = `back-plate-${uid}`
   const ref = useRef<HTMLAnchorElement>(null)
@@ -148,6 +159,7 @@ export function BackPill({ to, params, label }: { to: string; params?: Record<st
       ref={ref}
       to={to}
       params={params as never}
+      {...(search ? { search: search as never } : {})}
       className="back-plate inline-flex h-[28px] items-center gap-[4px] pr-[13px] pl-[21px] text-[12px] font-bold text-text-primary"
     >
       {d && (

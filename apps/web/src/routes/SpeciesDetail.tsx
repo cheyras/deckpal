@@ -12,6 +12,7 @@ import { SignInPrompt } from '../components/SignInPrompt'
 import { useLateEntrance } from '../lib/lateEntrance'
 import { errorMeta, usePageMeta, type PageMeta } from '../lib/seo'
 import { errorState } from '../lib/siteMeta'
+import { lastDexSearch } from './dexSearch'
 
 /**
  * This page's title and description, from the species header. `cardPool` is
@@ -119,7 +120,7 @@ export function SpeciesDetail() {
   return (
     <Content cap={1165}>
       <div className="mb-[16px]">
-        <BackPill to="/pokedex" label="Pokédex" />
+        <BackPill to="/pokedex" search={lastDexSearch()} label="Pokédex" />
       </div>
 
       {isLoading && !data && <Spinner label="Loading species…" />}
