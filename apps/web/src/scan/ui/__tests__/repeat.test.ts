@@ -137,3 +137,40 @@ describe('repeat — the owner’s 2026-11-27 session', () => {
     assert.deepEqual(r, { action: 'row', promoted: false })
   })
 })
+
+// 2026-12-05 (O2, F21): furniture is not a name, a family is a key.
+describe('repeat — furniture words and open families', () => {
+  const open = (kind: 'energy-type' | 'same-art', label: string): IdentityState => ({
+    ...initialIdentity(),
+    phase: 'open',
+    open: { kind, label },
+  })
+  const readSet = (name: string, number: string | null, setCode: string | null): IdentityState => ({
+    ...initialIdentity(),
+    phase: 'needs-you',
+    read: { name, number, denominator: null, setCode, ms: 800, pass: 'fast' } as unknown as OcrRead,
+  })
+
+  it('"Energy" and "Basic ENERGY" reads are never the same card', () => {
+    assert.equal(identityKeyOf(read('Energy')), null)
+    assert.equal(identityKeyOf(read('Basic ENERGY')), null)
+    assert.equal(sameCard(identityKeyOf(read('Energy ENERGY')), identityKeyOf(read('Energy'))), null)
+  })
+
+  it('two open Lightning rows are the same; Grass and Fighting are not', () => {
+    assert.equal(sameCard(identityKeyOf(open('energy-type', 'Lightning Energy')), identityKeyOf(open('energy-type', 'Lightning Energy'))), true)
+    assert.equal(sameCard(identityKeyOf(open('energy-type', 'Grass Energy')), identityKeyOf(open('energy-type', 'Fighting Energy'))), false)
+  })
+
+  it('an open family against a confident card: cannot say', () => {
+    assert.equal(sameCard(identityKeyOf(open('same-art', 'Herdier')), identityKeyOf(confident(HERDIER))), null)
+  })
+
+  it('Energy Retrieval read twice is flagged; differing set codes with numbers are not', () => {
+    assert.equal(sameCard(identityKeyOf(read('Energy Retrieval')), identityKeyOf(read('Energy Retrieval'))), true)
+    assert.equal(
+      sameCard(identityKeyOf(readSet('Energy Retrieval', '082', 'WHT')), identityKeyOf(readSet('Energy Retrieval', '082', 'SVI'))),
+      false,
+    )
+  })
+})

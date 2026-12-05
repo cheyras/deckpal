@@ -21,8 +21,8 @@
 // distance, and a list ranked by distance must not contain entries that have
 // none. So they are not ranked with them — they are a GROUP ABOVE, and the seam
 // between the two is drawn (`SEAM_LABEL`) so the reader can see which question
-// each half answers. A candidate with no distance shows no percentage at all
-// rather than a 0 % it did not earn.
+// each half answers. No candidate shows a percentage (2026-12-05): the number
+// was the hash's bit-similarity, not a confidence.
 import type { ReactNode } from 'react'
 import { CardImage } from '../../components/CardImage'
 import { useDismiss } from '../../components/ui/useDismiss'
@@ -122,15 +122,10 @@ export function AlternatesPopover({
                   {m.setName} · {fmtNumber(m.number)}
                 </div>
               </div>
-              {/* A percentage is a MEASUREMENT — the bit-similarity of a hash
-                  that actually saw this card. A candidate the ladder found by
-                  name has no such number, and printing 0 % beside it would read
-                  as "certainly not this one" about the likeliest card here. */}
-              {m.confidence != null && (
-                <span className="shrink-0 text-[11px] font-extrabold tabular-nums text-text-secondary">
-                  {Math.round(m.confidence * 100)}%
-                </span>
-              )}
+              {/* NO PERCENTAGE (2026-12-05, F13). It was the hash's
+                  bit-similarity — 91 % for both of two same-picture printings,
+                  83 % for a Reversal Energy — which is not a confidence, and the
+                  owner read it as one. The order of the list is the evidence. */}
             </button>
           </div>
         )

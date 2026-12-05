@@ -203,6 +203,9 @@ describe('identityRecord', () => {
       // The same-art guard did not fire, so the endpoint sent no flag.
       printingOpen: false,
       cardId: 'sv10-161',
+      // Not an open family (2026-12-05): no family, no pick position.
+      open: null,
+      pickedAt: null,
       // Nothing was held (HOLD_HASH_CLAIM off): no hash claim on record.
       hashClaim: null,
       msToResolve: 2_100,
@@ -486,6 +489,10 @@ describe('identityRecord', () => {
       'ocr',
       'ocrMs',
       'ocrRead',
+      // IDENTIFIED, PRINTING OPEN (2026-12-05): the family and, after a pick,
+      // where the picked printing stood. Columns; `open` is its own outcome.
+      'open',
+      'pickedAt',
       // The same-art guard's column (2026-10-10): another column, not an
       // outcome — a reopened printing still settles as one of the five.
       'printingOpen',

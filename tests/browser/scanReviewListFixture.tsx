@@ -32,6 +32,8 @@ declare global {
       multi: (n: number, quantity?: number) => void
       /** The batch writes the Add bar sent (the real one is api.collectionBatch). */
       writes: () => { variantId: number; delta: number }[][]
+      /** An OPEN row first (2026-12-05 WI-8): "Lightning Energy", which printing? MEE's two first. */
+      open: () => void
     }
   }
 }
@@ -107,6 +109,23 @@ function Screen() {
         }),
       ),
     writes: () => writesRef.current,
+    open: () => {
+      const choice = (cardId: string, setId: string, setName: string, number: string, name: string) => ({
+        cardId, name, number, setId, setName, rarity: 'Common', images: { low: art(60, cardId), high: art(60, cardId) },
+        distance: null, confidence: null, similarity: 0.8, from: 'read' as const,
+      })
+      const alternates = [
+        choice('mee-004', 'mee', 'Mega Evolution Energy', '004', 'Lightning Energy'),
+        choice('mee-012', 'mee', 'Mega Evolution Energy', '012', 'Basic Lightning Energy'),
+        choice('sve-004', 'sve', 'Scarlet & Violet Energy', '004', 'Lightning Energy'),
+        choice('sve-012', 'sve', 'Scarlet & Violet Energy', '012', 'Lightning Energy'),
+      ]
+      const r = row('Lightning Energy', '000', 'Common')
+      setFeed([
+        { ...r, cardId: null, matched: false, setName: '', setId: '', number: '', variantId: null, variants: [], alternates, open: { kind: 'energy-type', label: 'Lightning Energy' } },
+        ...batch().slice(0, 3),
+      ])
+    },
   }
   // Scan.tsx doCommit, minus the network: the same gate, the same fold, the
   // toast counting cards (commit.ts writeCommit `cards`).

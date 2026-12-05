@@ -43,6 +43,8 @@ import {
   identityOutcome,
   identityRecord,
   initialIdentity,
+  orderCandidates,
+  readSetIdOf,
   reduceIdentity,
   resolvedIdentity,
   rowMeter,
@@ -785,11 +787,14 @@ export function Scan() {
       // (`FeedEntry.captureId`), so the row, its capture record and its identity
       // record are all one string.
       const rowId = stackItem.id
+      // IDENTIFIED, PRINTING OPEN (2026-12-05): the family is the row's name and
+      // its printings (the server's order, the read set first) are its choices.
+      const open = !identity && st.phase === 'open' && st.open ? st.open : null
       const entry: FeedEntry = {
         id: rowId,
         cardId: identity?.cardId ?? null,
         matched: !!identity,
-        name: identity?.name ?? 'Unidentified card',
+        name: identity?.name ?? open?.label ?? 'Unidentified card',
         setName: identity?.setName ?? '',
         setId: identity?.setId ?? null,
         number: identity?.number ?? '',
@@ -813,7 +818,13 @@ export function Scan() {
         variants: [],
         printingPicked: false,
         detectingPrinting: false,
-        alternates: st.candidates,
+        alternates: open
+          ? orderCandidates(
+              st.candidates.filter((c) => c.from === 'read'),
+              readSetIdOf(st.read?.setCode ?? null),
+            )
+          : st.candidates,
+        open,
         // The SHUTTER's clock, not this moment's — a capture now waits seconds
         // for its verdict, and `identityRecord`'s `msToResolve` measures from
         // the first.
@@ -827,7 +838,7 @@ export function Scan() {
         identity: identity ? null : st,
         repeatOf,
       }
-      rowNameRef.current.set(rowId, identity?.name ?? null)
+      rowNameRef.current.set(rowId, identity?.name ?? open?.label ?? null)
       setFeed((prev) => addArrival(prev, entry))
       if (identity) void loadVariants(identity.cardId)
       return rowId
@@ -1096,7 +1107,7 @@ export function Scan() {
       // second transition to schedule anything. The guard stays anyway, because
       // "one flight per capture" is cheaper to hold here than to re-derive from
       // the reducer's terminality every time either file changes.
-      if ((next.phase === 'confident' || next.phase === 'needs-you') && !landingRef.current.has(id)) {
+      if ((next.phase === 'confident' || next.phase === 'open' || next.phase === 'needs-you') && !landingRef.current.has(id)) {
         const item = captureDataRef.current.get(id)
         if (item) {
           landingRef.current.add(id)
@@ -1943,6 +1954,17 @@ export function Scan() {
     },
     [presentation, recordRowOutcome],
   )
+  /** "Not this card?" on an open row: the family is dropped and the row asks
+   *  what the card is, with every guess the capture had (2026-12-05). */
+  const rejectOpenFamily = useCallback((id: string) => {
+    setFeed((prev) =>
+      prev.map((e) =>
+        e.id === id && e.open
+          ? { ...e, open: null, name: 'Unidentified card', alternates: e.identity?.candidates ?? e.alternates }
+          : e,
+      ),
+    )
+  }, [])
   // An Undo for a list that has gone (the reader left /scan) must not stay up.
   useEffect(() => () => dismissRemovalUndo(), [])
 
@@ -2310,6 +2332,7 @@ export function Scan() {
                 onCorrect={(id, match) => correctEntry(id, match)}
                 onRemove={removeEntry}
                 onDiscard={discardEntry}
+                onOpenReject={rejectOpenFamily}
                 onReport={reportEntry}
                 onOpenDetail={openDetail}
                 onPickerOpenChange={notePickerOpen}
@@ -2367,6 +2390,7 @@ export function Scan() {
                 onCorrect={(id, match) => correctEntry(id, match)}
                 onRemove={removeEntry}
                 onDiscard={discardEntry}
+                onOpenReject={rejectOpenFamily}
                 onReport={reportEntry}
                 onOpenDetail={openDetail}
                 onPickerOpenChange={notePickerOpen}

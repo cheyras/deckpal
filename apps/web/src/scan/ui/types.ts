@@ -189,4 +189,12 @@ export interface FeedEntry {
    * a copy, with the chip and the row's remove as its way out. Absent otherwise.
    */
   repeatOf?: string | null
+  /**
+   * IDENTIFIED, PRINTING OPEN (2026-12-05): the family this row is named at —
+   * "Lightning Energy" — when the picture was sure of it and nothing printed
+   * said which printing. `cardId` is null until the reader picks one of
+   * `alternates`; the row is drawn NAMED with a "Which printing?" control, not
+   * as "Needs your input". Null or absent on every other row.
+   */
+  open?: { kind: 'energy-type' | 'same-art'; label: string } | null
 }

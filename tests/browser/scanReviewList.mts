@@ -460,6 +460,40 @@ try {
       }
     }
 
+    // ── 8. An OPEN row (2026-12-05 WI-8, F17/F18): named at family level,
+    //    "Which printing?", the read set first, no percentages. And every row's
+    //    height, which sizes the camera's list floor (coords.ts). ──
+    {
+      await page.evaluate(() => window.harness.open())
+      await wait(page, 700)
+      await listScrollTop(page, 0)
+      const openRow = page.locator('[data-entry-state="open"]').first()
+      const title = (await openRow.innerText()).replace(/\s+/g, ' ')
+      r.rowHeights = (await rows(page)).map((x) => Math.round(x.box.h))
+      r.openRowText = title
+      await page.screenshot({ path: path.join(outputDir, `${tag}-8-open-row.png`) })
+      await openRow.locator('[data-printing="open"] button').click()
+      await wait(page, 600)
+      const picker = await page.evaluate(`(() => {
+        const d = document.querySelector('[role="menu"]')
+        if (!d) return null
+        return { text: d.innerText.replace(/\\s+/g, ' '), names: [...d.querySelectorAll('[role="menuitem"]')].map((i) => i.innerText.replace(/\\s+/g, ' ')) }
+      })()`) as { text: string; names: string[] } | null
+      r.openPicker = picker
+      await page.screenshot({ path: path.join(outputDir, `${tag}-9-open-picker.png`) })
+      if (!BEFORE) {
+        assert.match(title, /Lightning Energy/, `${tag}: the open row is named`)
+        assert.ok(await openRow.locator('[data-printing="open"]').count(), `${tag}: the open row asks which printing`)
+        assert.ok(await openRow.locator('[data-open-not-this]').count(), `${tag}: and offers "Not this card?"`)
+        assert.ok(picker, `${tag}: "Which printing?" opens the picker`)
+        assert.match(picker!.text, /Which Lightning Energy\?/i, `${tag}: the picker says which family`)
+        assert.doesNotMatch(picker!.text, /\d+\s?%/, `${tag}: no percentages in the picker`)
+        assert.match(picker!.names.slice(0, 2).join(' | '), /^.*Mega Evolution Energy.*\|.*Mega Evolution Energy/, `${tag}: the read set's printings first`)
+      }
+      await page.keyboard.press('Escape')
+      await wait(page, 300)
+    }
+
     // ── 7. Picking the printing the select used to preselect. ──
     await printingPick(page, tag, r)
     await addGate(page, tag, r)

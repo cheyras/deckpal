@@ -84,12 +84,17 @@ import type { FeedEntry } from './types'
  * unresolved-shaped by routes the race never saw at all (the upload fallback).
  * The list's own field is the honest test.
  */
-export function isUnresolved(row: { cardId: string | null }): boolean {
-  return row.cardId === null
+export function isUnresolved(row: { cardId: string | null; open?: unknown }): boolean {
+  // An OPEN row (2026-12-05) is named at family level: it does not need the
+  // reader to say what the card is, only which printing (`needsPrinting`).
+  return row.cardId === null && !row.open
 }
 
-/** How many rows are still waiting on the reader. */
-export function unresolvedCount(rows: readonly { cardId: string | null }[]): number {
+/** The same question by the name the plan gives it: no card and no family. */
+export const needsIdentity = isUnresolved
+
+/** How many rows are still waiting on the reader to say what the card is. */
+export function unresolvedCount(rows: readonly { cardId: string | null; open?: unknown }[]): number {
   return rows.reduce((n, r) => n + (isUnresolved(r) ? 1 : 0), 0)
 }
 
@@ -102,7 +107,7 @@ export function unresolvedCount(rows: readonly { cardId: string | null }[]): num
  * choice (`sort.ts`). `Scan.tsx` therefore passes the SORTED view here, not the
  * raw feed, so the row this names is the top one they will actually see.
  */
-export function firstUnresolvedId(rows: readonly { id: string; cardId: string | null }[]): string | null {
+export function firstUnresolvedId(rows: readonly { id: string; cardId: string | null; open?: unknown }[]): string | null {
   return rows.find(isUnresolved)?.id ?? null
 }
 
@@ -310,6 +315,8 @@ export function resolveRow(
           // (`identityRecord`); a named row is not asking one any more, and
           // leaving it attached would keep drawing the amber marker.
           identity: null,
+          // Named now: an open row's family question is answered by the pick.
+          open: null,
           verified: markVerified,
         }
       : e,

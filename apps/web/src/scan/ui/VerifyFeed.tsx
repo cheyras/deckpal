@@ -85,6 +85,7 @@ export function VerifyFeed({
   onCorrect,
   onRemove,
   onDiscard,
+  onOpenReject,
   onReport,
   onOpenDetail,
   onPickerOpenChange,
@@ -123,6 +124,7 @@ export function VerifyFeed({
   onCorrect: (id: string, match: ScanMatch) => void
   onRemove: (id: string) => void
   onDiscard?: (entry: FeedEntry) => void
+  onOpenReject?: (id: string) => void
   onReport: (entry: FeedEntry) => Promise<void>
   onOpenDetail: (cardId: string) => void
   onPickerOpenChange?: (id: string, open: boolean) => void
@@ -506,6 +508,7 @@ export function VerifyFeed({
                 onCorrect={onCorrect}
                 onRemove={onRemove}
                 onDiscard={onDiscard}
+                onOpenReject={onOpenReject}
                 onReport={onReport}
                 onOpenDetail={onOpenDetail}
                 onPickerOpenChange={onPickerOpenChange}
