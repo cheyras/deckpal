@@ -355,28 +355,50 @@ async function handoffChecks(p: Page, label: string) {
   assert.ok(new Set(frames.map((f) => f.scrollTop)).size > 2, `${label}: the list really scrolled mid-flight`)
   console.log(`${label} 4c list scrolling mid-flight: ok`)
 
-  // 4d. Scrolled away: the reader's rows stay put, the courier fades at the top edge, "1 new ↑".
-  await p.$eval('[data-verify-feed]', (el) => (el.scrollTop = 320))
-  await p.waitForTimeout(1200)
-  const refId = await p.$$eval('[data-verify-feed] [data-thumb-id]', (els) => {
-    const list = document.querySelector('[data-verify-feed]')!.getBoundingClientRect()
-    const firstVisible = els.find((e) => e.getBoundingClientRect().top >= list.top + 50)
-    return firstVisible?.getAttribute('data-thumb-id') ?? null
-  })
-  assert.ok(refId, 'a row in view to anchor on')
+  // 4d. Scrolled far down, hands off: a new scan brings the list to its top
+  // and lands where the reader can see it (owner ruling 2026-12-05,
+  // superseding 11-27 §4.5's "do not scroll for them" and "1 new ↑").
+  for (let i = 6; i < 14; i++) await p.evaluate(([i]) => window.harness.land(`fill-${i}`, `Fill ${i}`, 200 + i * 20, 700 + i * 2), [i] as const)
+  await p.waitForTimeout(500)
+  await p.$eval('[data-verify-feed]', (el) => (el.scrollTop = 600))
+  const downAt = await p.$eval('[data-verify-feed]', (el) => el.scrollTop)
+  assert.ok(downAt > 200, `${label}: the list scrolled well down (${downAt})`)
+  await p.waitForTimeout(200)
   await p.evaluate(() => window.harness.capture('h-5', 'Durant', 330))
-  await startSampler(p, ['h-5'], `[data-thumb-id="${refId}"]`)
+  await startSampler(p, ['h-5'])
   await p.evaluate(() => window.harness.settle('h-5'))
   await p.waitForTimeout(400)
   frames = await stopSampler(p)
-  assertOneImage(frames, 'h-5', `${label} (scrolled away)`, { clamped: true })
-  const tops = frames.map((f) => f.ref).filter((v): v is number => v !== null)
-  const drift = Math.max(...tops) - Math.min(...tops)
-  assert.ok(drift <= 1, `${label}: the reader's rows moved ${drift.toFixed(1)} px when a scan landed above them`)
-  const pill = await p.locator('[data-new-above]').getAttribute('data-new-above')
-  assert.equal(pill, '1', `${label}: "1 new ↑"`)
+  assertOneImage(frames, 'h-5', `${label} (scrolled down)`)
+  // From the moment the row is in the list (the courier leaves the tray).
+  const flight = frames.find((f) => f.ids['h-5']!.cx !== null)
+  assert.ok(flight, `${label}: the courier flew`)
+  const topAt = frames.find((f) => f.scrollTop === 0 && f.at >= flight!.at)
+  assert.ok(topAt, `${label}: the list reached its top`)
+  assert.ok(topAt!.at - flight!.at <= 400, `${label}: at the top ${Math.round(topAt!.at - flight!.at)} ms after the row landed`)
+  assert.equal(await p.locator('[data-new-above]').count(), 0, `${label}: no "new ↑" pill`)
   await p.screenshot({ path: path.join(outputDir, `4d-scrolled-${label}.png`) })
-  console.log(`${label} 4d scrolled away: rows held to ${drift.toFixed(1)} px, "1 new" shown`)
+  console.log(`${label} 4d scrolled down: list at its top ${Math.round(topAt!.at - flight!.at)} ms after the row landed; landed in view`)
+
+  // 4d2. A finger holding the list: nothing moves under it, "1 new ↑"; on
+  // release the list goes to its top at once and the pill goes.
+  await p.$eval('[data-verify-feed]', (el) => (el.scrollTop = 400))
+  await p.waitForTimeout(200)
+  const heldAt = await p.$eval('[data-verify-feed]', (el) => el.scrollTop)
+  await p.$eval('[data-verify-feed]', (el) => el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+  await p.evaluate(() => window.harness.capture('h-6', 'Gurdurr', 330))
+  await startSampler(p, ['h-6'])
+  await p.evaluate(() => window.harness.settle('h-6'))
+  await p.waitForTimeout(400)
+  frames = await stopSampler(p)
+  assertOneImage(frames, 'h-6', `${label} (finger held)`, { clamped: true })
+  const stillAt = await p.$eval('[data-verify-feed]', (el) => el.scrollTop)
+  assert.ok(stillAt >= heldAt, `${label}: the list did not move toward the top under the finger (${heldAt} → ${stillAt})`)
+  assert.equal(await p.locator('[data-new-above]').getAttribute('data-new-above'), '1', `${label}: "1 new ↑" while held`)
+  await p.$eval('[data-verify-feed]', (el) => el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })))
+  await p.waitForFunction(() => (document.querySelector('[data-verify-feed]') as HTMLElement).scrollTop === 0, null, { timeout: 400 })
+  assert.equal(await p.locator('[data-new-above]').count(), 0, `${label}: the pill went on release`)
+  console.log(`${label} 4d2 finger held: rows held, "1 new ↑", to the top on release`)
 
   // 4e. The status pill under the flicker the owner saw: a lock that blinks
   // every other tick while the card is watched, one tick of "focusing".

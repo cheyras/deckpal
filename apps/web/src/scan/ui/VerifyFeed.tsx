@@ -60,7 +60,7 @@ import type { ScanMatch } from '../../lib/api'
 import { Icon } from '../../components/Icon'
 import { DURATION as TOKENS, EASE as TOKEN_EASE } from '../../lib/motion'
 import { feedTotals, repeatedLabel, unresolvedCount } from './feed'
-import { FOLLOW_TOP_PX, listScrolledAway } from './handoff'
+import { listScrolledAway, scrollListToTop } from './handoff'
 import { DURATION, prefersReducedMotion } from './motion'
 import { parseSortValue, sortValue, SORT_OPTIONS, type FeedSort } from './sort'
 import type { FeedEntry } from './types'
@@ -71,9 +71,6 @@ import type { VoiceAction } from '../voice/actions'
  *  honoured. Long enough to outlast a reader's aim at a row that has just
  *  moved; short enough that nobody waiting to tap the next remove notices. */
 export const SETTLE_MS = 300
-/** The bin follows the newest scan only once the reader has been hands-off
- *  this long. */
-const FOLLOW_IDLE_MS = 1000
 /** A smooth scroll we start is still moving the rows for about this long. */
 const PROGRAMMATIC_SCROLL_MS = 450
 
@@ -165,8 +162,10 @@ export function VerifyFeed({
   /** Have the rows been still long enough for a remove to mean the row under
    *  the finger? Asked by each row at the moment a remove is pressed. */
   const rowsSettled = useCallback(() => performance.now() - shiftedAtRef.current >= SETTLE_MS, [])
-  /** Rows that landed above the reader while they were scrolled down: the "N new ↑" pill (2026-11-27). */
+  /** Rows that landed above the reader while a finger held the list: the "N new ↑" pill (2026-12-05). */
   const [newAbove, setNewAbove] = useState(0)
+  /** A scan landed while a finger held the list: go to the top when it lifts. */
+  const pendingTopRef = useRef(false)
 
   // THE READER'S HANDS, and every other thing that moves the rows. Passive
   // listeners only: nothing here may hold a touch scroll for the main thread.
@@ -185,11 +184,24 @@ export function VerifyFeed({
       scroller.dataset.touch = '1'
       scroller.dataset.userScrollAt = String(touchedAtRef.current)
     }
+    // A wheel is the reader scrolling, but it holds nothing: it never defers
+    // the follow (2026-12-05).
+    const wheel = () => {
+      touchedAtRef.current = performance.now()
+      scroller.dataset.userScrollAt = String(touchedAtRef.current)
+    }
     const release = () => {
+      if (!touchingRef.current) return
       touchingRef.current = false
       touchedAtRef.current = performance.now()
       delete scroller.dataset.touch
       scroller.dataset.userScrollAt = String(touchedAtRef.current)
+      // Scans landed under the finger: now it has lifted, show them.
+      if (pendingTopRef.current) {
+        pendingTopRef.current = false
+        setNewAbove(0)
+        scrollOurselves(() => void scrollListToTop(scroller))
+      }
     }
     const scrolled = () => {
       const now = performance.now()
@@ -197,13 +209,13 @@ export function VerifyFeed({
         touchedAtRef.current = now
         scroller.dataset.userScrollAt = String(now)
       } else markShift(now)
-      if (scroller.scrollTop < FOLLOW_TOP_PX) setNewAbove(0)
+      if (scroller.scrollTop <= 0) setNewAbove(0)
     }
     const resized = () => markShift()
     const opts = { passive: true } as const
     scroller.addEventListener('touchstart', touch, opts)
     scroller.addEventListener('pointerdown', touch, opts)
-    scroller.addEventListener('wheel', touch, opts)
+    scroller.addEventListener('wheel', wheel, opts)
     scroller.addEventListener('touchend', release, opts)
     scroller.addEventListener('touchcancel', release, opts)
     scroller.addEventListener('pointerup', release, opts)
@@ -216,7 +228,7 @@ export function VerifyFeed({
     return () => {
       scroller.removeEventListener('touchstart', touch)
       scroller.removeEventListener('pointerdown', touch)
-      scroller.removeEventListener('wheel', touch)
+      scroller.removeEventListener('wheel', wheel)
       scroller.removeEventListener('touchend', release)
       scroller.removeEventListener('touchcancel', release)
       scroller.removeEventListener('pointerup', release)
@@ -226,11 +238,10 @@ export function VerifyFeed({
     }
   }, [])
 
-  /** Has the reader taken the list away from its top: a finger on it, a
-   *  scroll of their own in the last FOLLOW_IDLE_MS, or scrolled down? (The
-   *  courier asks the same of the element's marks: handoff.ts listScrolledAway.) */
-  const away = (scroller: HTMLElement) =>
-    touchingRef.current || performance.now() - touchedAtRef.current <= FOLLOW_IDLE_MS || listScrolledAway(scroller)
+  /** Is a finger holding the list? The only thing that defers the follow
+   *  (2026-12-05). The courier asks the same of the element's mark:
+   *  handoff.ts listScrolledAway. */
+  const away = (scroller: HTMLElement) => touchingRef.current || listScrolledAway(scroller)
 
   /** A scroll WE start (follow-the-newest, "Go back to them") moves the rows
    *  under the reader just as a slide does, and is not the reader's scrolling. */
@@ -277,6 +288,7 @@ export function VerifyFeed({
       for (const [id, el] of rowRefs.current) next.set(id, el.offsetTop)
       prevTopRef.current = next
       setNewAbove((n) => n + 1)
+      pendingTopRef.current = true
       firstIdRef.current = firstId
       return
     }
@@ -309,19 +321,16 @@ export function VerifyFeed({
     }
     prevTopRef.current = next
 
-    // A new row at the top while the reader is at (or near) the top: keep it
-    // in view. Further down they are reading something else; leave them there
-    // (and the landing above them was compensated, with "1 new ↑").
-    //
-    // AND NEVER UNDER A FINGER (owner session 2026-11-27, "I won't be able to
-    // start scrolling"). This used to fire whenever a scan landed and the list
-    // was within 160px of the top — including while the reader was dragging it,
-    // so a scan landing mid-swipe smooth-scrolled the list back to the top
-    // against their thumb. On WebKit, which has no scroll anchoring, that is
-    // every swipe that starts near the top while scans are landing. It now
-    // waits until they have let go and been idle for a second.
-    if (landedAbove && scroller && scroller.scrollTop > 0 && !away(scroller)) {
-      scrollOurselves(() => scroller.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' }))
+    // A NEW SCAN ALWAYS BRINGS THE LIST TO ITS TOP (owner ruling 2026-12-05,
+    // superseding 11-27 §4.5's "do not scroll for them"): wherever the reader
+    // had scrolled, the list goes to the top so they see the scan land. Our
+    // own animation (handoff.ts scrollListToTop), which the courier homes on.
+    // A finger on the list is the one exception, handled above: nothing moves
+    // under it, and the list goes up when it lifts (11-27, "I won't be able to
+    // start scrolling").
+    if (landedAbove && scroller && scroller.scrollTop > 0) {
+      setNewAbove(0)
+      scrollOurselves(() => void scrollListToTop(scroller))
     }
     firstIdRef.current = firstId
     // eslint-disable-next-line react-hooks/exhaustive-deps
