@@ -33,8 +33,11 @@ import {
   narrowedIdentity,
   OCR_NARROW_TIMEOUT_MS,
   readCardFields,
+  readStripFields,
   resolveWithOcr,
 } from '../scan/ui/ocrNarrow'
+import { resolveVoted } from '../scan/ui/stripOverride'
+import { createStripRereads } from '../scan/ui/stripReread'
 import {
   identityOutcome,
   identityRecord,
@@ -398,6 +401,17 @@ export function Scan() {
   const ocrOn = ocrEnabledFor(access.isOwner)
   const ocrOnRef = useRef(ocrOn)
   ocrOnRef.current = ocrOn
+  // THE STRIP RE-READ (scan/ui/stripReread.ts): more frames of the card just
+  // taken, grabbed on later ticks while the episode watches it, read only when
+  // the capture's own strip read no number pair, and voted on.
+  const captureFnRef = useRef(capture)
+  captureFnRef.current = capture
+  const stripRereadsRef = useRef<ReturnType<typeof createStripRereads> | null>(null)
+  stripRereadsRef.current ??= createStripRereads({
+    grab: async (trackId) => (await captureFnRef.current(trackId)).blob,
+    read: readStripFields,
+  })
+  const stripRereads = stripRereadsRef.current
   const voiceFeature = access.features.some((f) => f.key === 'scanner_voice' && f.enabled)
   const lastCaptureIdRef = useRef<string | null>(null)
   const voice = useScannerVoice({
@@ -1233,8 +1247,19 @@ export function Scan() {
       //
       // The READ only. The narrowing round trip runs behind the identify, once
       // there are `priorMatches` for it to re-rank — see below.
+      //
+      // With the strip re-read folded in (stripReread.ts): the frames grabbed
+      // since the shutter are read and voted on before the read is handed on —
+      // inside the same budget, so the capture still settles once.
+      if (ocrOnRef.current) stripRereads.open(captureId, result.trackId, performance.now())
       const ocrReadPromise: Promise<OcrRead | null> = ocrOnRef.current
-        ? withTimeout(readCardFields(result.blob), OCR_NARROW_TIMEOUT_MS, 'ocr').catch(() => null)
+        ? withTimeout(
+            readCardFields(result.blob).then((read) => stripRereads.settle(captureId, read, () => performance.now())),
+            OCR_NARROW_TIMEOUT_MS,
+            'ocr',
+          )
+            .catch(() => null)
+            .finally(() => stripRereads.drop(captureId))
         : Promise.resolve(null)
 
       // ── AND THE IMAGE RUNG, BESIDE IT, ON THE SAME TERMS ──────────────────
@@ -1354,7 +1379,18 @@ export function Scan() {
             // `toResolveBody` is the one place that decides whether the pair is
             // worth a round trip, and with no vector it decides exactly what
             // this line used to decide on its own.
-            outcome = await resolveWithOcr(read, res?.matches ?? [], embed.vectorMatches, signal)
+            // A strip vote that outvoted the capture's own pair is kept only if
+            // the card it resolves to is the one the name or picture point at
+            // (stripOverride.ts); otherwise the capture's own read is resolved.
+            const vectors = embed.vectorMatches
+            const voted = await resolveVoted(
+              read,
+              (r) => resolveWithOcr(r, res?.matches ?? [], vectors, signal),
+              (o) => o.resolved,
+              [...(res?.matches ?? []), ...vectors],
+            )
+            if (voted.read !== read) dispatchIdentity(stackItem.id, { type: 'read', read: voted.read })
+            outcome = voted.result
           } finally {
             done()
           }
@@ -1487,7 +1523,7 @@ export function Scan() {
       // function's, and no longer anything the reader has to wait through.
       markArrived()
     },
-    [dispatchIdentity, markFinal, trackUrl, step],
+    [dispatchIdentity, markFinal, trackUrl, step, stripRereads],
   )
 
   /** What a capture is, from the moment its shutter fires (the presentation episode's side of it). */
@@ -1685,6 +1721,15 @@ export function Scan() {
         look: engineState.look,
       })
     }
+    // The strip re-read's frames: the episode's card, on its lock, while watched.
+    const ep = presentation.current()
+    stripRereads.tick({
+      now,
+      episodeCaptureId: ep?.captureId ?? null,
+      watching: ep?.state === 'watching',
+      lockedTrackId: locked?.id ?? null,
+      sharpness: engineState.sharpness ?? null,
+    })
     // The spot the engine reports the look of next tick: where the episode's
     // card lies (EngineState.spotLook).
     watchSpot(presentation.watchQuad())
@@ -1693,7 +1738,7 @@ export function Scan() {
     f.watching = presentation.current()?.state === 'watching'
     f.aim = !locked ? null : verdict.cardBack ? 'back' : verdict.tooFar ? 'closer' : verdict.focusWait ? 'focus' : null
     f.steady = !!locked || engineState.stable.length > 0
-  }, [engineState, step, runCapture, binExpanded, presentation, watchSpot])
+  }, [engineState, step, runCapture, binExpanded, presentation, watchSpot, stripRereads])
 
   // THE STATUS LINE'S CLOCK (scan/ui/statusLine.ts): one decision every 125 ms
   // from the facts above, with memory — enter delays, dwells, exit holds — so

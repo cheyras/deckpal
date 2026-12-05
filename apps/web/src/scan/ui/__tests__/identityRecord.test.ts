@@ -151,6 +151,19 @@ describe('identityRecord', () => {
     assert.equal(proseOnly.bodyLines, 2)
   })
 
+  it('records the strip vote when later frames were read', () => {
+    const vote = { frames: 3, votes: 2, pairs: 1, used: true }
+    const record = identityRecord(
+      run([
+        { type: 'phash', res: TIED },
+        { type: 'read', read: { ...read({ number: '082', denominator: '086' }), stripVote: vote } as OcrRead },
+        { type: 'resolve', resolved: resolveRes({ resolvedBy: 'badge+number' }) },
+      ]),
+      2_100,
+    )?.identity as Record<string, unknown>
+    assert.deepEqual(record.stripVote, vote)
+  })
+
   it('records WHICH RUNG OF THE LADDER answered, and whether it was sure', () => {
     const record = identityRecord(
       run([
@@ -169,6 +182,8 @@ describe('identityRecord', () => {
       // the record: "read 61/182 for 161/182" is a different bug from "read
       // nothing".
       ocrRead: { name: null, number: '161', denominator: '182', setCode: null },
+      // The capture's own strip read its pair, so no later frame was read.
+      stripVote: null,
       // No `embed` on this event, so both columns are null — the shape a capture
       // records on a build, or a backend, where the image rung is not in play.
       embedMs: null,
@@ -465,6 +480,8 @@ describe('identityRecord', () => {
       // outcome — a reopened printing still settles as one of the five.
       'printingOpen',
       'resolvedBy',
+      // The strip vote's column (stripReread.ts): null unless later frames were read.
+      'stripVote',
     ])
   })
 })

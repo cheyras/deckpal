@@ -47,10 +47,13 @@ export { extractFullCropFields, normaliseBodyLines, shouldEscalate, MAX_BODY_LIN
 export type { PlacedLine } from './escalate'
 export { cropRois, cropFullCard, cropCorner } from './capture'
 export type { RoiRaster } from './capture'
+export { combineStripReads, voteStrip, STRIP_AGREE_MIN } from './stripVote'
+export type { StripFields, StripVote } from './stripVote'
 
 import { cropCorner, cropFullCard, cropRois } from './capture'
 import { readFields, type OcrRead } from './pipeline'
 import { loadOcrSession } from './session'
+import type { StripFields } from './stripVote'
 
 /**
  * STAGE 1 — start fetching the 15.6 MB, in the background, and never throw.
@@ -101,4 +104,27 @@ export async function readCard(source: CanvasImageSource, width: number, height:
     () => cropFullCard(source, width, height),
     (scale) => cropCorner(source, width, height, scale),
   )
+}
+
+/**
+ * A RE-READ of a later frame of the same card: the STRIP BAND ONLY, for the strip
+ * vote (`stripVote.ts`, driven by `scan/ui/stripReread.ts`).
+ *
+ * No name band (the capture's read has the name), no corner rung and no
+ * escalation: a re-read exists to find the printed key, and every extra rung
+ * would be paid on exactly the frames that read nothing — which, on a blurred
+ * strip, is most of them. One detection over the strip raster (~0.56 of the name
+ * band's pixels) and the recogniser over the lines it finds.
+ */
+export async function readStrip(source: CanvasImageSource, width: number, height: number): Promise<StripFields> {
+  const session = await loadOcrSession()
+  const read = await readFields(session, cropRois(source, width, height, ['strip']))
+  return stripOf(read)
+}
+
+/** The strip's fields of a read. */
+export function stripOf(read: OcrRead): StripFields {
+  return read.badgeText
+    ? { number: read.number, denominator: read.denominator, setCode: read.setCode, badgeText: read.badgeText }
+    : { number: read.number, denominator: read.denominator, setCode: read.setCode }
 }

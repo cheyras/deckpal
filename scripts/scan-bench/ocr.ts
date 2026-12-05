@@ -111,12 +111,15 @@ async function rasterise(img: Buffer, box: Box, scale: number) {
 }
 
 /** The device read of one rectified crop (JPEG/PNG bytes, ideally 480×670). */
-export async function readCard(img: Buffer, opts: { escalate?: boolean; corner?: boolean } = {}): Promise<OcrRead> {
+export async function readCard(
+  img: Buffer,
+  opts: { escalate?: boolean; corner?: boolean; rois?: RoiName[] } = {},
+): Promise<OcrRead> {
   const s = await loadOcr()
   const meta = await sharp(img).metadata()
   const W = meta.width!
   const H = meta.height!
-  const rois: RoiName[] = ['name', 'strip']
+  const rois: RoiName[] = opts.rois ?? ['name', 'strip']
   const inputs: RoiInput[] = []
   for (const roi of rois) inputs.push({ roi, raster: (await rasterise(img, roiPixels(ROIS[roi], W, H), ROI_SCALE)).raster })
   // The escalation's raster is prepared lazily on the device; here it is made
@@ -130,4 +133,10 @@ export async function readCard(img: Buffer, opts: { escalate?: boolean; corner?:
     for (const scale of CORNER_SCALES) corners.set(scale, (await rasterise(img, roiPixels(ROIS.corner, W, H), scale)).raster)
   }
   return readFields(s, inputs, full ? () => full : undefined, corners.size ? (scale) => corners.get(scale) ?? null : undefined)
+}
+
+/** The device's strip RE-READ (`apps/web/src/scan/ocr/index.ts` `readStrip`):
+ *  the strip band only, no corner rung, no escalation. */
+export function readStrip(img: Buffer): Promise<OcrRead> {
+  return readCard(img, { rois: ['strip'], escalate: false, corner: false })
 }
