@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { api, type SpeciesGridRow } from '../lib/api'
 import { Content, Spinner, ErrorState, ProgressBar, useDismiss } from '../components/ui'
@@ -14,10 +14,11 @@ import { useSignedIn } from '../lib/session'
 import { SignInPrompt } from '../components/SignInPrompt'
 import { useLateEntrance } from '../lib/lateEntrance'
 import { usePageMeta } from '../lib/seo'
+import { DEX_GENS, type DexOwn, type DexSearch } from './dexSearch'
 
-type Own = 'all' | 'captured' | 'uncaptured'
+type Own = DexOwn
 
-const GENS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] // 0 = All
+const GENS = DEX_GENS // 0 = All
 
 // Regional Pokédex name per generation (index = gen; 0 = National).
 const REGION = ['National', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'] as const
@@ -213,10 +214,40 @@ function OwnFilterMenu({ value, onChange }: { value: Own; onChange: (o: Own) => 
 }
 
 export function PokedexIndex() {
-  const [gen, setGen] = useState(0)
-  const [own, setOwn] = useState<Own>('all')
-  const [q, setQ] = useState('')
+  // Generation, ownership and search are URL state (dexSearch.ts): component
+  // state was lost the moment you opened a species, so Back landed on "All"
+  // with the search box empty. Every change REPLACES the history entry — a
+  // filter is a view of this page, not a place to go Back to.
+  const search = useSearch({ from: '/pokedex' })
+  const navigate = useNavigate({ from: '/pokedex' })
+  const patch = (p: Partial<DexSearch>) =>
+    navigate({ search: { ...search, ...p } as never, replace: true, resetScroll: false })
   const signedOut = useSignedIn() === false
+  const gen = search.gen
+  const setGen = (g: number) => patch({ gen: g })
+  // The ownership filter means nothing without an account (its menu is not
+  // even rendered), so a signed-out visitor following ?own=captured sees All.
+  const own: Own = signedOut ? 'all' : search.own
+  const setOwn = (o: Own) => patch({ own: o })
+  // The box keeps its own state so typing is instant and still drives the
+  // query directly; the URL follows on a pause. `pushed` is what this page
+  // last wrote, so the echo of its own navigation never overwrites letters
+  // typed since — only a URL change from elsewhere (Back, a link) re-syncs.
+  const [q, setQ] = useState(search.q)
+  const pushed = useRef(search.q)
+  useEffect(() => {
+    if (search.q === pushed.current) return
+    pushed.current = search.q
+    setQ(search.q)
+  }, [search.q])
+  useEffect(() => {
+    if (q === pushed.current) return
+    const t = setTimeout(() => {
+      pushed.current = q
+      patch({ q })
+    }, 300)
+    return () => clearTimeout(t)
+  }, [q])
   const genEdge = useScrollEdge({ axis: 'x' })
 
   // `pageSize: '1025'` is today's National Dex size, not a promise every
@@ -237,8 +268,8 @@ export function PokedexIndex() {
   })
   const enter = useLateEntrance(isLoading && !data)
 
-  // Generation, search and filter are component state, not the URL, so there
-  // is one /pokedex page to describe whatever is selected. Nothing here comes
+  // Generation, search and filter are search params, which the canonical URL
+  // leaves out, so there is one /pokedex page to describe whatever is selected. Nothing here comes
   // from the response; a failed load keeps the title and is not indexed.
   usePageMeta({
     title: 'Pokédex: Pokémon TCG cards by species',
@@ -327,6 +358,7 @@ export function PokedexIndex() {
           {GENS.map((g) => (
             <button
               key={g}
+              aria-pressed={gen === g}
               onClick={() => setGen(g)}
               className={[
                 "relative h-[32px] shrink-0 rounded-full px-[14px] text-[14px] font-semibold before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']",

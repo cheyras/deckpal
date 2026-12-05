@@ -12,6 +12,7 @@ import {
   RouterProvider,
   Outlet,
   Link,
+  type SearchSchemaInput,
   useRouterState,
 } from '@tanstack/react-router'
 import './theme.css'
@@ -44,6 +45,7 @@ import { Authorize } from './routes/Authorize'
 import { ResetPassword } from './routes/auth/ResetPassword'
 import { SignedOut } from './routes/auth/SignedOut'
 import { validateGlobalSearch, GLOBAL_SEARCH_DEFAULTS } from './routes/globalSearch'
+import { validateDexSearch, DEX_SEARCH_DEFAULTS, type DexSearch } from './routes/dexSearch'
 import { validateCardSearch } from './routes/setSearch'
 import { validateListSearch } from './routes/listSearch'
 import { validateDeckSearch, DECK_SEARCH_DEFAULTS } from './routes/deckSearch'
@@ -449,6 +451,13 @@ const insightsRoute = createRoute({
 const pokedexIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/pokedex',
+  // Generation / ownership / search live in the URL so Back from a species
+  // returns to the filtered grid (routes/dexSearch.ts). Defaults stay out of it.
+  // Typed as optional input, so the plain `to="/pokedex"` links elsewhere
+  // need no `search`.
+  validateSearch: (raw: Partial<DexSearch> & SearchSchemaInput): DexSearch =>
+    validateDexSearch(raw as Record<string, unknown>),
+  search: { middlewares: [stripSearchParams(DEX_SEARCH_DEFAULTS)] },
   component: PokedexIndex,
 })
 
