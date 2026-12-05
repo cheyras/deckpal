@@ -81,12 +81,16 @@ function finalRowCard(s: IdentityState, resolved: ScanResolveResponse | null): s
 }
 
 describe('HOLD_HASH_CLAIM', () => {
-  it('ships OFF', () => {
-    assert.equal(HOLD_HASH_CLAIM, false)
-    // And the default reducer call follows it: a clear hash claim settles at once.
+  it('the shipping reducer follows the constant (shipped OFF on 2026-12-05, pending the owner)', () => {
     const s = reduceIdentity(initialIdentity(), { type: 'phash', res: RATICATE })
-    assert.equal(s.phase, 'confident')
-    assert.equal(s.heldClaim, null)
+    if (HOLD_HASH_CLAIM) {
+      assert.equal(s.phase, 'pending')
+      assert.equal(s.heldClaim?.cardId, 'sv03.5-020')
+    } else {
+      // Off: a clear hash claim settles at once, as it always has.
+      assert.equal(s.phase, 'confident')
+      assert.equal(s.heldClaim, null)
+    }
   })
 
   describe('off (today)', () => {

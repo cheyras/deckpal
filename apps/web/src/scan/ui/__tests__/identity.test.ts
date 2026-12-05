@@ -54,13 +54,18 @@ import {
   mergeCandidates,
   ocrHintLabel,
   readCandidates,
-  reduceIdentity,
+  reduceIdentityWith,
   resolvedIdentity,
   rowMeter,
   toPickedMatch,
   type IdentityEvent,
   type IdentityState,
 } from '../identity'
+
+// These orderings are today's machine, HOLD_HASH_CLAIM off, pinned so they keep
+// meaning it whichever way the flag ships; the held path is
+// hold-hash-claim.test.ts.
+const reduceIdentity = reduceIdentityWith({ holdHashClaim: false })
 import { TIE_MARGIN } from '../tieGate'
 import { EMBED_TIMEOUT_MS, type EmbedEvidence } from '../vectorEvidence'
 
