@@ -124,7 +124,8 @@ export async function readStrip(source: CanvasImageSource, width: number, height
 
 /** The strip's fields of a read. */
 export function stripOf(read: OcrRead): StripFields {
-  return read.badgeText
+  const base: StripFields = read.badgeText
     ? { number: read.number, denominator: read.denominator, setCode: read.setCode, badgeText: read.badgeText }
     : { number: read.number, denominator: read.denominator, setCode: read.setCode }
+  return read.numberBare ? { ...base, numberBare: true } : base
 }

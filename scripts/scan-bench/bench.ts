@@ -64,7 +64,7 @@ import { EMBED_K } from '../../apps/web/src/scan/ui/vectorEvidence.js'
 import { EMBED_MODEL_ID } from '../../packages/matching/src/input-spec.js'
 import { CONFIDENT_MAX } from './constants.js'
 import { assertMirror, BENCH_DIR, listDatasets, loadCatalog, loadDataset, type BenchRow } from './data.js'
-import { codeVerdict, pairVerdict, printedKey, type Verdict } from './fieldTruth.js'
+import { bareVerdict, codeVerdict, pairVerdict, printedKey, type Verdict } from './fieldTruth.js'
 import { readCard, readStrip } from './ocr.js'
 import { jitterFrames, parseStripFrames } from './stripFrames.js'
 import { phashQuery } from './phash.js'
@@ -243,6 +243,11 @@ interface RowResult {
   code: Verdict | null
   singlePair: Verdict | null
   singleCode: Verdict | null
+  /** A bare number read (SVE/SVP/MEE/MEP only), against the truth: the read
+   *  used, and the capture's own. Scored on every card row with a crop, not
+   *  only full-res, because a false bare read anywhere is the gate. */
+  bare: Verdict | null
+  singleBare: Verdict | null
   /** The card the tie-gated hash named before the resolve leg was in (null: the hash named nothing). */
   hashClaim: string | null
   hashClaimName: string | null
@@ -327,8 +332,12 @@ async function runRow(r: BenchRow): Promise<RowResult> {
     vectorTop: vec[0]?.cardId ?? null,
     vectorSim: vec[0]?.similarity ?? null,
     vectorMargin: vec[1] ? vec[0]!.similarity - vec[1].similarity : null,
-    ocr: read ? { name: read.name, number: read.number, denominator: read.denominator, setCode: read.setCode, pass: read.pass } : null,
-    single: single ? { number: single.number, denominator: single.denominator, setCode: single.setCode } : null,
+    ocr: read ? { name: read.name, number: read.number, denominator: read.denominator, setCode: read.setCode, pass: read.pass, ...(read.numberBare ? { numberBare: true } : {}) } : null,
+    single: single ? { number: single.number, denominator: single.denominator, setCode: single.setCode, ...(single.numberBare ? { numberBare: true } : {}) } : null,
+    ...(() => {
+      const keys = r.kind === 'card' ? r.truth.flatMap((t) => printedKey(cat, t) ?? []) : []
+      return { bare: bareVerdict(read, keys), singleBare: bareVerdict(single, keys) }
+    })(),
     stripVote: (read as { stripVote?: unknown } | null)?.stripVote ?? null,
     ...(() => {
       const keys = r.kind === 'card' ? r.truth.flatMap((t) => printedKey(cat, t) ?? []) : []
@@ -368,6 +377,14 @@ function summarise(rows: RowResult[], title: string): string[] {
     }
     return `  ${label} right ${t.right} wrong ${t.wrong} none ${t.none}`
   }
+  // THE BARE NUMBER (2026-12-05): right / wrong over every card row; `wrong`
+  // includes a bare read off a card whose set prints a denominator (gate: 0).
+  const bareLine = () => {
+    const n = (k: 'bare' | 'singleBare', v: Verdict) => cards.filter((r) => r[k] === v).length
+    return STRIP_FRAMES
+      ? `  OCR bare, capture read right ${n('singleBare', 'right')} wrong ${n('singleBare', 'wrong')}; with strip vote right ${n('bare', 'right')} wrong ${n('bare', 'wrong')}`
+      : `  OCR bare number right ${n('bare', 'right')} wrong ${n('bare', 'wrong')}`
+  }
   // Overrides of the capture's own pair: proposed by the vote, then kept or
   // taken back by the consistency guard (stripOverride.ts), scored against the
   // printed truth.
@@ -403,6 +420,7 @@ function summarise(rows: RowResult[], title: string): string[] {
           overrideLine(),
         ]
       : [fieldLine('OCR pair (full-res)', 'pair'), fieldLine('OCR code (full-res)', 'code')]),
+    bareLine(),
     `  AUTO-ID   ${right.length}/${cards.length}  ${pct(right.length, cards.length)}`,
     `  WRONG     ${conf.length - right.length}/${conf.length}  ${pct(conf.length - right.length, conf.length)} of confident answers`,
     `  NEG-FALSE ${negConf.length}/${negs.length}`,

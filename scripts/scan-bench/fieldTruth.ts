@@ -39,3 +39,17 @@ export function codeVerdict(r: Pick<OcrFields, 'setCode'> | null | undefined, tr
   if (!r?.setCode) return 'none'
   return truth.some((k) => k.code === r.setCode) ? 'right' : 'wrong'
 }
+
+/**
+ * The BARE number (2026-12-05, `fields.readBareNumber`): right when the code and
+ * the number are some truth card's and that card's set prints no denominator.
+ * 'wrong' on any other card is the false read the hard gate counts (must be 0).
+ */
+export function bareVerdict(
+  r: (Pick<OcrFields, 'number' | 'setCode'> & { numberBare?: boolean }) | null | undefined,
+  truth: readonly PrintedKey[],
+): Verdict {
+  if (!r?.numberBare || !r.number) return 'none'
+  const n = Number.parseInt(r.number, 10)
+  return truth.some((k) => k.denominator == null && k.code === r.setCode && k.number === n) ? 'right' : 'wrong'
+}

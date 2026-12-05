@@ -605,7 +605,31 @@ export function cleanNameRead(raw: string | undefined | null): string | null {
   // short read still narrows a printed number at rung 4. `planNameProbe` is
   // what keeps a two-glyph read away from the catalogue-wide name lookup.
   const out = tokens.join(' ').trim();
+  if (out && !hasTitleLetters(out)) return null;
   return out || null;
+}
+
+/**
+ * "BASIC ENERGY" IS NOT A NAME (2026-12-05, F11/F12), the server's copy of the
+ * client rule (`apps/web/src/scan/ocr/fields.ts hasTitleLetters`): a read that
+ * is only the words basic / energy / special (glued or spaced) and card-type
+ * furniture has no title in it, so no client's `Basic Energy ENERGY` is taken
+ * as a name. Short real names (`N`, `AZ`) are untouched: the rule only fires
+ * when one of those words was present.
+ */
+const NAMELESS_WORDS = ['basic', 'energy', 'special'];
+const NAMELESS_FURNITURE = new Set(['stage', 'trainer', 'item', 'supporter', 'stadium', 'tool', 'tag', 'team']);
+export function hasTitleLetters(read: string): boolean {
+  const lower = read.toLowerCase();
+  if (!NAMELESS_WORDS.some((w) => lower.includes(w))) return true;
+  let rest = '';
+  for (const tok of lower.split(/\s+/)) {
+    let w = tok.replace(/[^a-zà-ÿ]/g, '');
+    if (NAMELESS_FURNITURE.has(w)) continue;
+    for (const n of NAMELESS_WORDS) w = w.split(n).join('');
+    rest += w;
+  }
+  return rest.length >= 3;
 }
 
 /**

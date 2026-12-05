@@ -682,3 +682,12 @@ test('rung 5b and the post-climb review share one catalogue name lookup', async 
   assert.equal(r.resolvedBy, 'corroborated');
   assert.equal(p.nameCalls(), 1);
 });
+
+// 2026-12-05 (WI-6a): the server refuses a basic energy's header band as a
+// name from any client, as the device's fields.ts does.
+test('cleanNameRead: "Basic Energy" is not a name; real titles keep theirs', () => {
+  for (const raw of ['Basic Energy ENERGY', 'BasicEnergy', 'Energy ENERGY', 'Special Energy'])
+    assert.equal(cleanNameRead(raw), null, raw);
+  for (const raw of ['Lightning Energy', 'Basic Lightning Energy', 'Double Turbo Energy', 'Energy Retrieval', 'N', 'AZ'])
+    assert.ok(cleanNameRead(raw), raw);
+});

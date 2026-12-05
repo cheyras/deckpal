@@ -46,7 +46,7 @@ import type { OcrRead } from './pipeline'
 export const STRIP_AGREE_MIN = 2
 
 /** What one re-read contributes: the strip band's fields, no name. */
-export type StripFields = Pick<OcrFields, 'number' | 'denominator' | 'setCode' | 'badgeText'>
+export type StripFields = Pick<OcrFields, 'number' | 'denominator' | 'setCode' | 'badgeText' | 'numberBare'>
 
 /** How the vote went, for telemetry. Present on a combined read only when
  *  re-reads were asked for. */
@@ -59,6 +59,9 @@ export interface StripVote {
   pairs: number
   /** Whether the agreed pair was written into the read. */
   used: boolean
+  /** The agreed key's kind: a printed pair, or a bare number of a set that
+   *  prints no denominator (2026-12-05). Absent when nothing was agreed. */
+  keyKind?: 'pair' | 'bare'
   /** The agreed pair replaced a DIFFERENT pair the capture read itself
    *  (proposed; the resolve leg's consistency check may still reject it). */
   overrode?: true
@@ -83,25 +86,42 @@ export type VotedRead = OcrRead & { stripVote?: StripVote; overridden?: OcrRead 
  * sets) simply gets no help from the re-read; the capture's own read is not
  * held to this.
  */
-export function looksPrinted(f: Pick<OcrFields, 'number' | 'denominator'>): boolean {
+export function looksPrinted(f: Pick<OcrFields, 'number' | 'denominator'> & Partial<Pick<OcrFields, 'setCode' | 'numberBare'>>): boolean {
+  if (isBare(f)) return true
   if (!f.number || !f.denominator) return false
   if (f.number.length !== f.denominator.length || f.denominator.length < 2) return false
   return Number.parseInt(f.number, 10) > 0
 }
 
-/** A pair as a comparison key: `082/086` and `82/086` are one printing. */
-function pairKey(f: Pick<OcrFields, 'number' | 'denominator'> | null | undefined): string | null {
+/**
+ * A BARE KEY (2026-12-05): a set that prints no denominator, its exact code and
+ * three digits, as `fields.readBareNumber` reads it (`MEE`, `004`). It competes
+ * in the same tally as the pairs: a card prints one or the other.
+ */
+function isBare(f: Partial<Pick<OcrFields, 'number' | 'denominator' | 'setCode' | 'numberBare'>> | null | undefined): boolean {
+  return !!f?.numberBare && !f.denominator && !!f.setCode && /^[0-9]{3}$/.test(f.number ?? '') && f.number !== '000'
+}
+
+/** A read as a comparison key: `p:82/86` for a pair (`082/086` and `82/086`
+ *  are one printing), `b:MEE:004` for a bare number. */
+function pairKey(f: (Pick<OcrFields, 'number' | 'denominator'> & Partial<Pick<OcrFields, 'setCode' | 'numberBare'>>) | null | undefined): string | null {
+  if (isBare(f)) return `b:${f!.setCode}:${f!.number}`
   if (!f?.number || !f.denominator || !looksPrinted(f)) return null
   const n = Number.parseInt(f.number, 10)
   const d = Number.parseInt(f.denominator, 10)
   if (!Number.isFinite(n) || !Number.isFinite(d)) return null
-  return `${n}/${d}`
+  return `p:${n}/${d}`
 }
 
 /** Does a frame's read say the same as the capture's own number (and its
  *  denominator, when the capture read one)? */
-export function agreesWithCapture(capture: Pick<OcrFields, 'number' | 'denominator'>, f: Pick<OcrFields, 'number' | 'denominator'> | null | undefined): boolean {
+export function agreesWithCapture(
+  capture: Pick<OcrFields, 'number' | 'denominator'> & Partial<Pick<OcrFields, 'setCode' | 'numberBare'>>,
+  f: (Pick<OcrFields, 'number' | 'denominator'> & Partial<Pick<OcrFields, 'setCode' | 'numberBare'>>) | null | undefined,
+): boolean {
   if (!capture.number || !f?.number) return false
+  // A bare read agrees only with the same bare key: same code, same number.
+  if (capture.numberBare) return isBare(f) && f.setCode === capture.setCode && f.number === capture.number
   if (Number.parseInt(f.number, 10) !== Number.parseInt(capture.number, 10)) return false
   if (!capture.denominator) return true
   return !!f.denominator && Number.parseInt(f.denominator, 10) === Number.parseInt(capture.denominator, 10)
@@ -152,6 +172,10 @@ export function voteStrip(reads: readonly (StripFields | null)[]): {
     return [...counts].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]![0]
   }
   const number = spell((f) => f.number!)
+  if (isBare(top[0])) {
+    // The key IS the code and the number: every vote spelled them the same.
+    return { fields: { number, denominator: null, setCode: top[0]!.setCode, numberBare: true }, votes: top.length, pairs }
+  }
   const denominator = spell((f) => f.denominator!)
   const setCode = majority(top.flatMap((f) => (f.setCode ? [f.setCode] : [])))
   const badgeText = setCode ? null : majority(top.flatMap((f) => (f.badgeText ? [f.badgeText] : [])))
@@ -169,7 +193,7 @@ export function voteStrip(reads: readonly (StripFields | null)[]): {
 export function combineStripReads(capture: OcrRead | null, rereads: readonly (StripFields | null)[]): VotedRead | null {
   if (!rereads.length) return capture
   const { fields, votes, pairs } = voteStrip(rereads)
-  const vote: StripVote = { frames: rereads.length, votes, pairs, used: false }
+  const vote: StripVote = { frames: rereads.length, votes, pairs, used: false, ...(fields ? { keyKind: fields.numberBare ? 'bare' : 'pair' } : {}) }
   if (capture?.number) {
     if (!fields || agreesWithCapture(capture, fields)) return { ...capture, stripVote: vote }
     const captureVotes = 1 + rereads.filter((r) => agreesWithCapture(capture, r)).length
@@ -185,14 +209,16 @@ export function combineStripReads(capture: OcrRead | null, rereads: readonly (St
  *  to no number (or to the pair being replaced) and is dropped; the agreed key
  *  brings its own. */
 function withKey(base: OcrRead, fields: StripFields): OcrRead {
-  const { badgeText: _dropped, ...rest } = base
+  const { badgeText: _dropped, numberBare: _bare, ...rest } = base
   void _dropped
+  void _bare
   return {
     ...rest,
     number: fields.number,
     denominator: fields.denominator,
     setCode: fields.setCode,
     ...(fields.badgeText ? { badgeText: fields.badgeText } : {}),
+    ...(fields.numberBare ? { numberBare: true as const } : {}),
   }
 }
 

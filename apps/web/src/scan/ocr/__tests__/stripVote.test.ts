@@ -128,7 +128,7 @@ describe('combineStripReads', () => {
     assert.equal(v?.denominator, '086')
     assert.equal(v?.setCode, 'WHT')
     assert.equal(v?.pass, 'roi')
-    assert.deepEqual(v?.stripVote, { frames: 2, votes: 2, pairs: 1, used: true })
+    assert.deepEqual(v?.stripVote, { frames: 2, votes: 2, pairs: 1, used: true, keyKind: 'pair' })
   })
 
   it('leaves the read unchanged (but records the vote) when the frames do not agree', () => {
@@ -163,5 +163,48 @@ describe('combineStripReads', () => {
   it('no re-reads: the capture read, untouched', () => {
     const r = read()
     assert.equal(combineStripReads(r, []), r)
+  })
+})
+
+// 2026-12-05 (WI-6c): a bare number (`MEE` `004`, a set that prints no
+// denominator) is a key the frames can vote on, in the same tally as pairs.
+describe('bare keys in the vote', () => {
+  const bare = (setCode: string, number: string): StripFields => ({ number, denominator: null, setCode, numberBare: true })
+  it('looksPrinted accepts a bare key, and not a bare number with no code', () => {
+    assert.equal(looksPrinted(bare('MEE', '004')), true)
+    assert.equal(looksPrinted({ number: '004', denominator: null }), false)
+    assert.equal(looksPrinted(bare('MEE', '000')), false)
+  })
+  it('two frames agreeing on a bare key fill it', () => {
+    const v = combineStripReads(read({ number: null, denominator: null }), [bare('MEE', '004'), bare('MEE', '004'), null])
+    assert.equal(v?.number, '004')
+    assert.equal(v?.setCode, 'MEE')
+    assert.equal(v?.denominator, null)
+    assert.equal(v?.numberBare, true)
+    assert.equal(v?.stripVote?.keyKind, 'bare')
+    assert.equal(v?.stripVote?.used, true)
+  })
+  it('one frame does not', () => {
+    const v = combineStripReads(read({ number: null, denominator: null }), [bare('MEE', '004'), null, null])
+    assert.equal(v?.number, null)
+  })
+  it('a bare key and a pair tied: no answer', () => {
+    assert.equal(voteStrip([bare('MEE', '004'), bare('MEE', '004'), strip('004', '198', 'SVI'), strip('004', '198', 'SVI')]).fields, null)
+  })
+  it('a different code is a different key', () => {
+    assert.equal(voteStrip([bare('MEE', '004'), bare('SVE', '004')]).fields, null)
+  })
+  it('a bare vote that outvotes the capture\'s own bare read is proposed as an override (the guard decides)', () => {
+    const cap = read({ number: '009', denominator: null, setCode: 'MEE', numberBare: true })
+    const v = combineStripReads(cap, [bare('MEE', '001'), bare('MEE', '001'), bare('MEE', '001')])
+    assert.equal(v?.number, '001')
+    assert.equal(v?.stripVote?.overrode, true)
+    assert.equal(v?.overridden?.number, '009')
+  })
+  it('frames that agree with the capture\'s bare read hold it, and the vote settles', () => {
+    const cap = read({ number: '004', denominator: null, setCode: 'MEE', numberBare: true })
+    const reads = [bare('MEE', '004'), bare('MEE', '004')]
+    assert.equal(combineStripReads(cap, reads)?.number, '004')
+    assert.equal(stripVoteSettled(cap, reads, 2), true)
   })
 })

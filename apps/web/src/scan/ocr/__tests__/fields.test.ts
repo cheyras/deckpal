@@ -27,6 +27,7 @@ import {
   extractFields,
   levenshtein,
   normaliseBadge,
+  readBareNumber,
   readCornerPair,
   resolveSetCode,
   sameCornerPair,
@@ -611,15 +612,22 @@ describe('the number pair', () => {
     assert.equal(got.number, '049')
   })
 
-  it('reads no bare number when there is no denominator', () => {
-    // Deliberate, and it costs promos (CROSSWALK §3.2). A lone 1-3 digit run off
-    // the bottom strip is also what the copyright line, the rarity glyph and
-    // half the flavour text look like.
-    const got = extractFields([
+  it('reads no LONE bare number: only an exact no-denominator code glued to three digits', () => {
+    // A lone 1-3 digit run off the bottom strip is also what the copyright
+    // line, the rarity glyph and half the flavour text look like. Since
+    // 2026-12-05 the four sets that print no denominator are read bare
+    // (`SVP EN 001`), and nothing else is (see "the bare number" below).
+    const lone = extractFields([
+      { roi: 'name', lines: [] },
+      { roi: 'strip', lines: ['001', 'illus. someone'] },
+    ])
+    assert.equal(lone.number, null)
+    const promo = extractFields([
       { roi: 'name', lines: [] },
       { roi: 'strip', lines: ['SVP EN 001', 'illus. someone'] },
     ])
-    assert.equal(got.number, null)
+    assert.equal(promo.number, '001')
+    assert.equal(promo.numberBare, true)
   })
 })
 
@@ -807,5 +815,59 @@ describe('a badge this side cannot resolve still goes to the server (2026-11-25:
   })
   it('reads Delta Reign (DLR, /103), which the table did not know', () => {
     assert.equal(extractFields([{ roi: 'strip', lines: ['DLR044/103'] }]).setCode, 'DLR')
+  })
+})
+
+// 2026-12-05 (WI-6): a basic energy's header is not a name, and the four sets
+// that print no denominator get their number read bare. The strips below are
+// the shapes the plan lists, not recorded reads (the field session's raw strip
+// text was not available: EVIDENCE.md, WI-0).
+describe('"Basic Energy" is not a name', () => {
+  for (const line of ['Basic Energy ENERGY', 'BasicEnergy', 'Energy ENERGY', 'BASIC ENERGY', 'Special Energy'])
+    it(`${line} -> null`, () => assert.equal(cleanNameLine(line), null))
+  for (const [line, want] of [
+    ['Lightning Energy', 'Lightning Energy'],
+    ['Basic Lightning Energy', 'Lightning Energy'],
+    ['Double Turbo Energy', 'Double Turbo Energy'],
+    ['Energy Retrieval', 'Energy Retrieval'],
+  ] as const)
+    it(`${line} keeps its title`, () => assert.equal(cleanNameLine(line), want))
+})
+
+describe('the bare number (SVE, SVP, MEE, MEP only)', () => {
+  const accept: [string, string, string][] = [
+    ['MEE EN 004', 'MEE', '004'],
+    ['MEEEN004', 'MEE', '004'],
+    ['SVE EN 017', 'SVE', '017'],
+    ['SVPEN101', 'SVP', '101'],
+    ['MEP 012', 'MEP', '012'],
+  ]
+  for (const [line, code, n] of accept) it(`accepts ${line}`, () => assert.deepEqual(readBareNumber(line), { setCode: code, number: n }))
+  for (const line of ['MEE EN 04', 'MEE EN 0044', 'MEE EN 000', 'MEG EN 004', 'SVI EN 004', 'MEE EN 004/132', 'MEE EN 004l132', 'MEX EN 004', '004', '2025 Pokémon 004', 'MEE EN OO4'])
+    it(`refuses ${line}`, () => assert.equal(readBareNumber(line), null))
+
+  it('the codes come from the table: exactly the rows with no denominator', () => {
+    const bare = PRINTED_SETS.filter((p) => p.denominator === null).map((p) => p.code).sort()
+    assert.deepEqual(bare, ['MEE', 'MEP', 'SVE', 'SVP'])
+    for (const c of bare) assert.ok(readBareNumber(`${c} EN 005`))
+  })
+
+  it('extractFields: a bare read carries numberBare, no denominator, the code', () => {
+    const f = extractFields([
+      { roi: 'name', lines: ['Basic Energy ENERGY'] },
+      { roi: 'strip', lines: ['Illus. 5ban Graphics', 'MEE EN 004'] },
+    ])
+    assert.deepEqual(f, { name: null, number: '004', denominator: null, setCode: 'MEE', numberBare: true })
+    assert.deepEqual(toResolveFields({ ...f } as never), { number: '004', setCode: 'MEE' })
+  })
+
+  it('a pair anywhere on the strip wins: the bare rule never runs', () => {
+    const f = extractFields([
+      { roi: 'name', lines: ['Lightning Energy'] },
+      { roi: 'strip', lines: ['MEE EN 004', '257/198'] },
+    ])
+    assert.equal(f.number, '257')
+    assert.equal(f.denominator, '198')
+    assert.equal(f.numberBare, undefined)
   })
 })
