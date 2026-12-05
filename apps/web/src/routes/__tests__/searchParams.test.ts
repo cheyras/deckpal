@@ -1,0 +1,47 @@
+// The router's default search parser JSON-parses every value, so a hand-typed
+// or agent-written link carries `?q=151` as the NUMBER 151 (only links the app
+// itself builds are quoted, `?q=%22151%22`). Run: pnpm --filter deckpal-web test:collection
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { text } from '../searchParams'
+import { validateGlobalSearch } from '../globalSearch'
+import { validateCardSearch } from '../setSearch'
+import { validateListSearch } from '../listSearch'
+
+test('text: strings pass through, numbers and booleans become their text', () => {
+  assert.equal(text('pikachu', ''), 'pikachu')
+  assert.equal(text(151, ''), '151')
+  assert.equal(text(0, ''), '0')
+  assert.equal(text(true, ''), 'true')
+})
+
+test('text: anything that was never text falls back', () => {
+  assert.equal(text(undefined, ''), '')
+  assert.equal(text(null, ''), '')
+  assert.equal(text({ a: 1 }, ''), '')
+  assert.equal(text([1], ''), '')
+  assert.equal(text(Number.NaN, 'x'), 'x')
+  assert.equal(text(Number.POSITIVE_INFINITY, 'x'), 'x')
+})
+
+test('global search keeps a numeric query from a plain link (/search?q=151)', () => {
+  assert.equal(validateGlobalSearch({ q: 151 }).q, '151')
+  assert.equal(validateGlobalSearch({ q: '151' }).q, '151')
+  assert.equal(validateGlobalSearch({}).q, '')
+})
+
+test('set page keeps a numeric query and a numeric ?card= (Base Set numbers are "4", not "004")', () => {
+  const s = validateCardSearch({ q: 25, card: 4 })
+  assert.equal(s.q, '25')
+  assert.equal(s.card, '4')
+  assert.equal(validateCardSearch({}).card, undefined)
+  assert.equal(validateCardSearch({ card: '' }).card, undefined)
+})
+
+test('list page keeps a numeric query; ?card= stays a string id', () => {
+  const s = validateListSearch({ q: 151, card: 'base1-4' })
+  assert.equal(s.q, '151')
+  assert.equal(s.card, 'base1-4')
+  assert.equal(validateListSearch({ card: 7 }).card, '7')
+  assert.equal(validateListSearch({}).card, undefined)
+})

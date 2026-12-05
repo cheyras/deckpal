@@ -2,7 +2,7 @@
 // conventions in setSearch.ts: state lives in the URL, defaults are stripped so
 // the canonical URL only carries deviations.
 
-import { pick } from './searchParams'
+import { pick, text } from './searchParams'
 
 export type GlobalSortKey = 'name' | 'number' | 'price' | 'rarity' | 'released'
 type GlobalSortDir = 'asc' | 'desc'
@@ -28,7 +28,7 @@ const DIRS: GlobalSortDir[] = ['asc', 'desc']
 export function validateGlobalSearch(raw: Record<string, unknown>): GlobalSearch {
   const pageNum = Number(raw.page)
   return {
-    q: typeof raw.q === 'string' ? raw.q : GLOBAL_SEARCH_DEFAULTS.q,
+    q: text(raw.q, GLOBAL_SEARCH_DEFAULTS.q),
     sort: pick(raw.sort, SORTS, GLOBAL_SEARCH_DEFAULTS.sort),
     dir: pick(raw.dir, DIRS, GLOBAL_SEARCH_DEFAULTS.dir),
     page: Number.isInteger(pageNum) && pageNum > 0 ? pageNum : 1,

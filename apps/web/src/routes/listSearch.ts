@@ -2,7 +2,7 @@
 // ownership/query live in the URL (wiki: Frontend-Research §A.5). `custom` sort = the list's
 // manual arrangement (list_item.position order).
 
-import { pick, type SortDir, type ViewMode, type Ownership } from './searchParams'
+import { pick, text, type SortDir, type ViewMode, type Ownership } from './searchParams'
 
 export type ListSortKey = 'custom' | 'number' | 'name' | 'rarity' | 'price' | 'artist' | 'released'
 
@@ -39,7 +39,7 @@ export function validateListSearch(raw: Record<string, unknown>): ListSearch {
     dir: pick(raw.dir, DIRS, LIST_SEARCH_DEFAULTS.dir),
     view: pick(raw.view, VIEWS, LIST_SEARCH_DEFAULTS.view),
     own: pick(raw.own, OWNS, LIST_SEARCH_DEFAULTS.own),
-    q: typeof raw.q === 'string' ? raw.q : LIST_SEARCH_DEFAULTS.q,
-    card: typeof raw.card === 'string' && raw.card ? raw.card : undefined,
+    q: text(raw.q, LIST_SEARCH_DEFAULTS.q),
+    card: text(raw.card, '') || undefined,
   }
 }
