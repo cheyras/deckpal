@@ -182,6 +182,11 @@ export interface Flight {
 }
 
 /** Fly one courier home. Resolves once it has landed (the caller removes it). Never rejects. */
+/** The most a courier moves in one frame (px). The browser suite's bar is 48. */
+export const COURIER_MAX_STEP_PX = 40
+/** How long past its duration a capped courier may run to reach its target (ms). */
+export const COURIER_CATCHUP_MS = 240
+
 export function flyHome(f: Flight, raf: (cb: FrameRequestCallback) => number = requestAnimationFrame): Promise<{ rect: Rect | null; clamped: boolean }> {
   const ease = f.ease ?? EASE_SHEET
   const reduced = prefersReducedMotion()
@@ -238,6 +243,9 @@ export function flyHome(f: Flight, raf: (cb: FrameRequestCallback) => number = r
       raf(() => resolve({ rect: f.target(), clamped: false }))
       return
     }
+    // Where the courier was drawn last frame, for the step cap below.
+    let px: number | null = null
+    let py: number | null = null
     const frame = (now: number) => {
       if (start === null) start = now
       const t = Math.min(1, (now - start) / duration)
@@ -251,8 +259,22 @@ export function flyHome(f: Flight, raf: (cb: FrameRequestCallback) => number = r
       const dy = ty - cy0
       const len = Math.hypot(dx, dy) || 1
       const bow = arc * Math.sin(Math.PI * e)
-      const cx = cx0 + dx * e + (-dy / len) * bow
-      const cy = cy0 + dy * e + (dx / len) * bow
+      let cx = cx0 + dx * e + (-dy / len) * bow
+      let cy = cy0 + dy * e + (dx / len) * bow
+      // THE STEP CAP (2026-12-05, the h-4 jump). The eased step and the target
+      // moving under it (the list scrolling to its top while the courier homes)
+      // can add up to more than the eye takes as motion in one frame. Never
+      // move further than COURIER_MAX_STEP_PX per frame; the flight may run up
+      // to COURIER_CATCHUP_MS past its duration to arrive, then it snaps.
+      if (px !== null && py !== null) {
+        const step = Math.hypot(cx - px, cy - py)
+        if (step > COURIER_MAX_STEP_PX) {
+          cx = px + ((cx - px) * COURIER_MAX_STEP_PX) / step
+          cy = py + ((cy - py) * COURIER_MAX_STEP_PX) / step
+        }
+      }
+      px = cx
+      py = cy
       const w = w0 + (tw - w0) * e
       place(cx, cy, w, rot0 * (1 - e))
       // The corner radius is set in the courier's own (unscaled) pixels.
@@ -260,7 +282,8 @@ export function flyHome(f: Flight, raf: (cb: FrameRequestCallback) => number = r
       if (f.fadeOut?.el) f.fadeOut.el.style.opacity = String(Math.max(0, 1 - t / f.fadeOut.share))
       if (clamped) el.style.opacity = String(t < 1 - OFFSCREEN_FADE_SHARE ? 1 : Math.max(0, (1 - t) / OFFSCREEN_FADE_SHARE))
       f.onFrame?.({ cx, cy, w, h: (h0 * w) / w0, t })
-      if (t < 1) raf(frame)
+      const arrived = Math.hypot(tx - cx, ty - cy) <= 1
+      if (t < 1 || (!arrived && now - start < duration + COURIER_CATCHUP_MS)) raf(frame)
       else resolve({ rect: target, clamped })
     }
     raf(frame)
@@ -321,23 +344,55 @@ export function cloneCourier(src: HTMLElement, id: string): HTMLElement {
   return el
 }
 
-/** The bin follows its newest row only while the reader is within this of the top. */
-export const FOLLOW_TOP_PX = 160
-/** ...and not within this long of their own scroll. */
-export const USER_SCROLL_QUIET_MS = 1_000
+/**
+ * IS A FINGER HOLDING THE LIST? (2026-12-05, owner ruling: a new scan always
+ * brings the list to its top.)
+ *
+ * Until 12-05 the list also stayed put when the reader had scrolled down
+ * (`scrollTop ≥ 160`) or scrolled in the last second, and a landing above them
+ * was compensated and counted in "N new ↑" (2026-11-27 design §4.5). The owner
+ * reversed that: "it's not scrolling up to show it land … which I would rather
+ * have it do". The one case kept is a finger ON the list (11-27: "I won't be
+ * able to start scrolling"): nothing moves under it, and the list goes to the
+ * top when it lifts. A wheel or a finished flick holds nothing and never
+ * defers. VerifyFeed keeps the mark (`data-touch`); the list's follow and the
+ * courier's clamp both read it here.
+ */
+export function listScrolledAway(scroller: HTMLElement): boolean {
+  return !!scroller.dataset.touch
+}
+
+/** The scroll-to-top's duration: distance / 6 px per ms, clamped (ms). */
+export function scrollToTopMs(distance: number): number {
+  return Math.max(160, Math.min(300, distance / 6))
+}
 
 /**
- * Has the reader taken this list somewhere other than its top? Scrolled down,
- * a finger on it, or a scroll of their own in the last second (design §4.5:
- * "never call scrollTo while a touch is active or within 1 s of a user
- * scroll"). VerifyFeed keeps the marks (`data-touch`, `data-user-scroll-at`);
- * the list's own follow and the courier's clamp both read them here.
+ * Bring a list to its top with our own animation (not `behavior: 'smooth'`,
+ * whose timing the courier cannot know), on the enter curve; instant under
+ * reduced motion. Resolves when it is there. A finger landing on the list
+ * stops it where it is.
  */
-export function listScrolledAway(scroller: HTMLElement, now = performance.now()): boolean {
-  if (scroller.scrollTop >= FOLLOW_TOP_PX) return true
-  if (scroller.dataset.touch) return true
-  const at = Number(scroller.dataset.userScrollAt)
-  return Number.isFinite(at) && now - at < USER_SCROLL_QUIET_MS && scroller.scrollTop > 0
+export function scrollListToTop(scroller: HTMLElement, raf: (cb: FrameRequestCallback) => number = requestAnimationFrame): Promise<void> {
+  const from = scroller.scrollTop
+  if (from <= 0) return Promise.resolve()
+  if (prefersReducedMotion()) {
+    scroller.scrollTop = 0
+    return Promise.resolve()
+  }
+  const ms = scrollToTopMs(from)
+  return new Promise((resolve) => {
+    let start: number | null = null
+    const frame = (now: number) => {
+      if (start === null) start = now
+      if (scroller.dataset.touch) return resolve()
+      const t = Math.min(1, (now - start) / ms)
+      scroller.scrollTop = Math.round(from * (1 - EASE_ENTER(t)))
+      if (t < 1) raf(frame)
+      else resolve()
+    }
+    raf(frame)
+  })
 }
 
 /**

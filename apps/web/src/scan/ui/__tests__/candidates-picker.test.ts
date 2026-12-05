@@ -85,17 +85,14 @@ describe('the picker offers both kinds of candidate', () => {
     assert.equal(render(READ).includes('Others that look similar'), false)
   })
 
-  it('gives NO PERCENTAGE to a card no hash ever measured', () => {
-    // 0 % beside the likeliest card on the screen would read as "certainly not
-    // this one". The number is a bit-similarity of a hash that actually saw the
-    // card; a name-family candidate has none and says nothing.
-    // Matched as a TEXT NODE, not as a substring: the popover's own Tailwind
-    // classes carry `100%`, and a bare `includes('0%')` would pass on those.
+  it('gives NO PERCENTAGE to any candidate (2026-12-05, F13)', () => {
+    // The number was the hash's bit-similarity — 91 % for both of two
+    // same-picture printings — and the owner read it as a confidence. No
+    // candidate shows one now, hash-measured or not. Matched as a TEXT NODE:
+    // the popover's own Tailwind classes carry `100%`.
     const html = render([...READ, ...PHASH])
-    assert.equal(/>\s*0%\s*</.test(html), false)
-    // The hash's own entries keep theirs, unchanged.
-    assert.match(html, /89%/) // distance 7 of 64
-    assert.match(html, /86%/) // distance 9 of 64
+    assert.equal(/>\s*\d+%\s*</.test(html), false)
+    assert.equal(html.includes('89%'), false) // distance 7 of 64, before
   })
 
   it('every candidate is a live choice, including the ones with no distance', () => {

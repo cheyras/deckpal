@@ -17,6 +17,9 @@
  *          around the quad when has_obj < acquire; the crop's presence, the first look's quad)
  *        --second-look-scale 1.3  --second-look-gate reticle|any  --second-look-agree 0.5
  *        --second-look-quad first|second (defaults: the engine's)
+ *        --rereads N (write up to N more crops of each fired card while the
+ *          episode is WATCHING it on the same lock: the strip re-read's frames,
+ *          scan/ui/stripReread.ts; scored by strip_vote.ts)
  *
  * Per video, under <out>/<videoId>/:
  *   captures/<t>.jpg      the 480x670 crops the device would have POSTed
@@ -42,6 +45,7 @@ import { fileURLToPath } from 'node:url'
 import type { Quad } from '../../../apps/web/src/scan/engine/contract'
 import { oppositeSideRatio, quadAspectRatio, type ImageDataLike, type Rect } from '../../../apps/web/src/scan/engine/geometry'
 import { CANONICAL_SIZE } from '../../../apps/web/src/scan/engine/frame'
+import { quadSharpness } from '../../../apps/web/src/scan/engine/sharpness'
 import { MODEL_SIZE, rgbaToBGRPlanar } from '../../../apps/web/src/scan/engine/preprocess'
 import { DEFAULT_ACQUIRE } from '../../../apps/web/src/scan/engine/gate'
 import {
@@ -301,10 +305,20 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
     ? aimedGeometry(probe.width, probe.height, { x: aim[0], y: aim[1], side: aim[2] })
     : phoneGeometry(probe.width, probe.height)
   const outDir = path.join(outRoot, videoId)
-  for (const d of ['captures', 'suppressed']) fs.rmSync(path.join(outDir, d), { recursive: true, force: true })
+  for (const d of ['captures', 'suppressed', 'rereads']) fs.rmSync(path.join(outDir, d), { recursive: true, force: true })
   fs.mkdirSync(path.join(outDir, 'captures'), { recursive: true })
   fs.mkdirSync(path.join(outDir, 'suppressed'), { recursive: true })
   const framesOut = fs.createWriteStream(path.join(outDir, 'frames.jsonl'))
+  // THE STRIP RE-READ'S FRAMES (--rereads N): after a fire, every later tick on
+  // which the episode is still WATCHING and the engine still locks the fired
+  // track yields one more crop of the same card, warped exactly as the capture
+  // was. Up to N per fire, inside REREAD_WINDOW_MS of the shutter. Every
+  // eligible tick is written (not a subset): `strip_vote.ts` replays the
+  // device's own frame plan (stripReread.ts) over them.
+  const maxRereads = Number(arg('rereads', '0'))
+  const REREAD_WINDOW_MS = 4000
+  const rereadRows: Record<string, unknown>[] = []
+  let reread: { fire: string; trackId: number; t0: number; n: number } | null = null
   const rows: CaptureRow[] = []
 
   console.log(
@@ -333,6 +347,9 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
     stableTicks: 0,
     lockEligibleTicks: 0,
     lockTicks: 0,
+    /** `episode-miss` records, and the ones the pill would have announced (scan/ui/missedFlip.ts). */
+    episodeMisses: 0,
+    missNotices: 0,
     captures: 0,
     captureFailures: 0,
     /** Lock ticks the episode held: the card taken, still there. */
@@ -427,6 +444,8 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
     if (stableWhy.some((w) => !w.length)) stats.lockEligibleTicks++
     for (const ws of stableWhy) for (const w of ws) bump(blockers.stable, w)
     if (s.locked) stats.lockTicks++
+    if (policy.miss.miss) stats.episodeMisses++
+    if (policy.miss.notice) stats.missNotices++
 
     let event: string | null = outcome.kind === 'none' ? null : outcome.kind
     const locked = s.locked
@@ -445,6 +464,7 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
           event = 'capture-failed'
         } else {
           policy.captured(f.tMs, (locked.raw ?? locked.quad) as Quad, locked.id, lastPixels!)
+          reread = maxRereads > 0 ? { fire: row.file, trackId: locked.id, t0: f.tMs, n: 0 } : null
           stats.captures++
           if (outcome.fireKind === 'first') stats.firstFires++
           else if (outcome.fireKind === 'drift') stats.driftFires++
@@ -477,6 +497,35 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
     }
     if (event) lastEvents.push(event)
 
+    if (reread && outcome.kind !== 'fire') {
+      if (policy.state !== 'watching' || f.tMs - reread.t0 > REREAD_WINDOW_MS || reread.n >= maxRereads) reread = null
+      else if (locked && locked.id === reread.trackId) {
+        const cap = captureFromSquare(locked, f.square)
+        if (cap) {
+          const jpeg = await encodeJpeg(cap.pixels)
+          const dir = `rereads/${path.basename(reread.fire, '.jpg')}`
+          fs.mkdirSync(path.join(outDir, dir), { recursive: true })
+          const rel = `${dir}/${tName(f.tMs)}.jpg`
+          fs.writeFileSync(path.join(outDir, rel), jpeg)
+          reread.n++
+          rereadRows.push({
+            fire: reread.fire,
+            file: rel,
+            t: r3(f.tMs / 1000),
+            dtMs: Math.round(f.tMs - reread.t0),
+            trackId: locked.id,
+            // The engine's focus measure (EngineState.sharpness: quadSharpness
+            // on the canonical working image) and the crop's own blur score.
+            sharpness: (() => {
+              const q = quadSharpness(work, (locked.raw ?? locked.quad) as Quad)
+              return q == null ? null : Math.round(q)
+            })(),
+            lap: Math.round(laplacianVariance(cap.pixels)),
+          })
+        }
+      }
+    }
+
     framesOut.write(
       JSON.stringify({
         i: f.index,
@@ -494,6 +543,10 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
         }),
         pending: s.pending.map((t) => ({ id: t.id, age: t.age })),
         locked: locked?.id ?? null,
+        // The missed-flip watch (scan/ui/missedFlip.ts): an `episode-miss`
+        // declared on this tick, and whether the pill would have said so.
+        ...(policy.miss.miss ? { miss: policy.miss.miss } : {}),
+        ...(policy.miss.notice ? { notice: 1 } : {}),
         // The lock's look (EngineState.look) and the spot's (spotLook), so the
         // episode's thresholds (presentation.ts) can be re-fitted offline.
         ...(s.look ? { look: Buffer.from(s.look).toString('base64') } : {}),
@@ -593,6 +646,10 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
   // Annotate suppressed rows with whether their track ever fired, then write.
   for (const row of rows) if (row.suppressed) row.trackFiredAt = tracks.get(row.trackId)?.firedMs != null ? r3(tracks.get(row.trackId)!.firedMs! / 1000) : null
   fs.writeFileSync(path.join(outDir, 'captures.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : ''))
+  if (maxRereads > 0) {
+    const body = rereadRows.map((r) => JSON.stringify(r)).join('\n')
+    fs.writeFileSync(path.join(outDir, 'rereads.jsonl'), body + (rereadRows.length ? '\n' : ''))
+  }
 
   const lockEpisodes = [...tracks.values()]
   /** Locked tracks that never fired because the episode was watching: the card taken, still there (or a new one the episode never saw break). */

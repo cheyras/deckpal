@@ -32,7 +32,7 @@ declare global {
 }
 
 const v = (variantId: number, kind: string, displayName: string, isPrimary = false): FeedVariant => ({
-  variantId, kind, displayName, isPrimary, tier: kind === 'normal' ? 'standard' : 'special', ownedQuantity: 0,
+  variantId, kind, displayName, isPrimary, tier: /stamp|1st-edition/.test(kind) ? 'special' : 'standard', ownedQuantity: 0,
 })
 const EXEGGCUTE = [v(1, 'normal', 'Normal', true), v(2, 'reverse', 'Reverse Holofoil'), v(3, 'reverse-foil-pokeball', 'Poke Ball Pattern Reverse Holofoil')]
 const CHARIZARD = [v(11, 'holo-unlimited', 'Holofoil', true), v(12, 'holo-shadowless-stamp-1st-edition', '1st Edition Holofoil Shadowless'), v(13, 'holo-shadowless', 'Unlimited Holofoil Shadowless')]

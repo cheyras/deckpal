@@ -29,7 +29,7 @@ import { RarityMark } from '../../components/RarityMark'
 import { Icon } from '../../components/Icon'
 import { fmtNumber } from '../../lib/format'
 import type { ScanMatch } from '../../lib/api'
-import type { RunningOwned } from './feed'
+import { needsPrinting, type RunningOwned } from './feed'
 import { toPickedMatch } from './identity'
 import { EASE, prefersReducedMotion, springBack } from './motion'
 import type { FeedEntry } from './types'
@@ -123,6 +123,16 @@ export function SwipeReview({
       // which reads as resolved in the list but still cannot commit. Route
       // EITHER direction to the correction picker for it; only a matched
       // row's right-swipe actually confirms.
+      // A card whose printing is not picked is not confirmed by a swipe
+      // (2026-12-05, Add waits for every printing): the card springs back
+      // and its printing select is brought forward.
+      if (dir === 1 && current.matched && needsPrinting(current)) {
+        if (cardRef.current) cardRef.current.style.transform = ''
+        const sel = cardRef.current?.querySelector<HTMLSelectElement>('select')
+        sel?.focus()
+        sel?.animate?.([{ boxShadow: '0 0 0 3px var(--color-action-primary, #0cf)' }, { boxShadow: 'none' }], { duration: 900 })
+        return
+      }
       if (dir === 1 && current.matched) {
         const from = cardRef.current?.style.transform || 'none'
         setLeaving((l) => [...l, { key: ++leaveSeq.current, entry: current, owned: owned?.get(current.id), dir, from }])
@@ -400,7 +410,7 @@ function SwipeCardFace({
       </div>
       <div className="flex shrink-0 flex-col gap-[6px] p-[14px]">
         <div className="truncate font-display text-[18px] font-semibold text-text-primary">
-          {entry.matched ? entry.name : 'Needs your input'}
+          {entry.matched ? entry.name : entry.open ? `${entry.open.label} · which printing?` : 'Needs your input'}
         </div>
         <div className="flex items-center gap-[6px] text-[12px] text-text-muted">
           {entry.matched ? (
@@ -464,12 +474,20 @@ function QuantityAndVariant({
   return (
     <div className="flex items-center justify-center gap-[14px]">
       {entry.variants.length > 1 && (
+        // Unpicked, nothing shows as chosen: a select fires no change event
+        // for the option already showing, so a preselected primary could not
+        // be picked (FeedEntryCard's printing slot, 2026-12-05).
         <select
-          value={entry.variantId ?? ''}
+          value={entry.printingPicked ? (entry.variantId ?? '') : ''}
           aria-label={`Printing of ${entry.name}`}
           onChange={(ev) => onVariantChange(entry.id, Number(ev.target.value))}
           className="h-[32px] rounded-full border border-border-default bg-surface-secondary px-[10px] text-[13px] text-text-body"
         >
+          {!entry.printingPicked && (
+            <option value="" disabled>
+              Which printing?
+            </option>
+          )}
           {entry.variants.map((v) => (
             <option key={v.variantId} value={v.variantId}>
               {v.displayName}

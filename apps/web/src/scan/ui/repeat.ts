@@ -62,7 +62,29 @@ export interface IdentityKey {
   name: string | null
   /** Normalised collector number, when one is known. */
   number: string | null
+  /** The family an OPEN capture was named at ("energy-type:Lightning Energy"), else null (2026-12-05). */
+  family?: string | null
+  /** The set code OCR read off a needs-you capture, upper case, when one was read. */
+  setCode?: string | null
 }
+
+/**
+ * Letters of a read name once the card-type furniture is gone ("Basic",
+ * "Energy", "Special", "Trainer"…). A read made only of those is not a name,
+ * so it never makes two captures "the same" (2026-12-05, O2).
+ */
+export function specificLetters(s: string | null | undefined): number {
+  if (!s) return 0
+  let rest = ''
+  for (const tok of s.toLowerCase().split(/\s+/)) {
+    let w = tok.replace(/[^a-z]/g, '')
+    if (REPEAT_FURNITURE.has(w)) continue
+    for (const n of ['basic', 'energy', 'special']) w = w.split(n).join('')
+    rest += w
+  }
+  return rest.length
+}
+const REPEAT_FURNITURE = new Set(['stage', 'basic', 'trainer', 'item', 'supporter', 'stadium', 'tool', 'energy', 'tag', 'team', 'special'])
 
 /** Lower case, accents folded (Poké → poke), letters and digits only, single spaces. Null below NAME_MIN_LETTERS letters. */
 export function normName(s: string | null | undefined): string | null {
@@ -90,10 +112,17 @@ export function identityKeyOf(st: IdentityState | null | undefined): IdentityKey
   if (st.phase === 'confident' && st.match) {
     return { cardId: st.match.cardId, name: normName(st.match.name), number: normNumber(st.match.number) }
   }
+  // An OPEN capture is keyed by its family, never by a read name.
+  if (st.phase === 'open' && st.open) {
+    return { cardId: null, name: null, number: null, family: `${st.open.kind}:${st.open.label}` }
+  }
   if (st.phase === 'needs-you' && st.read) {
+    // Only a SPECIFIC read name: furniture ("Basic Energy", "Energy") is not one.
+    if (specificLetters(st.read.name) < NAME_MIN_LETTERS) return null
     const name = normName(st.read.name)
     if (!name) return null
-    return { cardId: null, name, number: normNumber(st.read.number) }
+    const setCode = st.read.setCode ? st.read.setCode.toUpperCase().replace(/[^A-Z0-9]/g, '') : null
+    return { cardId: null, name, number: normNumber(st.read.number), setCode }
   }
   return null
 }
@@ -109,9 +138,14 @@ export function identityKeyOf(st: IdentityState | null | undefined): IdentityKey
 export function sameCard(a: IdentityKey | null, b: IdentityKey | null): boolean | null {
   if (!a || !b) return null
   if (a.cardId && b.cardId) return a.cardId === b.cardId
+  // Two families: the same family. A card and a family: cannot say.
+  if (a.family && b.family) return a.family === b.family
+  if (a.family || b.family) return null
   if (a.name && b.name) {
     if (a.name !== b.name) return false
     if (a.number && b.number && a.number !== b.number) return false
+    // Both read a set code and a number, and they differ: different cards.
+    if (a.setCode && b.setCode && a.setCode !== b.setCode && a.number && b.number) return false
     return true
   }
   return null

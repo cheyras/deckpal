@@ -3,7 +3,7 @@ import { cardImages, q } from '../db.js';
 import { ApiError, asyncHandler, badRequest, clampInt, notFound, oneOf, toBuffer } from '../http.js';
 import { ALGO, hashQueryCandidates, hashToHex } from './phash.js';
 import { pgCatalogPort } from './catalogPort.js';
-import { artSiblings, hashMayNameAlone, printedTwinsOf, printingOpenFor, typeMatesOf } from './artFamilies.js';
+import { artSiblings, energyTypeOf, HASH_NEIGHBOURS, hashMayNameAlone, printedTwinsOf, printingOpenFor, typeMatesOf } from './artFamilies.js';
 import { resolveCard, type FusionInput, type OcrFields, type PriorMatch, type RankedCard } from './resolve.js';
 import { scanEmbedGate } from './embedGate.js';
 import { CURRENT_STAMP, assertQueryVector, buildResponse, pgNeighbours } from './embedMatch.js';
@@ -281,7 +281,7 @@ scanRouter.post(
     const printingOpen = withinBar && printingOpenFor(matches[0]?.cardId);
     res.json({
       query: { algo: ALGO, hash: hashToHex(queryHash) },
-      matched: withinBar && hashMayNameAlone(matches[0]?.cardId),
+      matched: withinBar && hashMayNameAlone(matches[0]?.cardId, matches.slice(1, 1 + HASH_NEIGHBOURS).map((m) => m.cardId)),
       // Present only when the guard is what said no — absent, never false, so a
       // response it did not touch is byte-identical to one from before it.
       ...(printingOpen ? { printingOpen: true } : {}),
@@ -603,6 +603,7 @@ scanRouter.post(
       artSiblings,
       printedTwins: printedTwinsOf,
       typeMates: typeMatesOf,
+      energyTypeOf,
     });
     res.json({
       matched: outcome.matched,
@@ -612,6 +613,9 @@ scanRouter.post(
       // answer unconfident, so every other response keeps its old bytes.
       // (`keyedBy` and `badge` stay server-side.)
       ...(outcome.printingOpen ? { printingOpen: true } : {}),
+      // WI-7d: the family the answer names when its printing is open
+      // ({ kind, label }); absent on every other response.
+      ...(outcome.open ? { open: outcome.open } : {}),
       matches: outcome.matches.map((m) => shapeResolved(m, fusion != null)),
     });
   }),

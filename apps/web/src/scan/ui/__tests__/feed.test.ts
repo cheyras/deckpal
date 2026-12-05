@@ -468,3 +468,21 @@ describe('runningOwned: copies of one printing count up in scan order (owner ses
     assert.deepEqual([m.get('c')!.before, m.get('c')!.copy, m.get('c')!.copies], [0, 1, 1])
   })
 })
+
+// 2026-12-05 (WI-8, F17): an OPEN row is named, so it needs a printing, not an identity.
+import { needsIdentity, needsPrinting, unresolvedCount } from '../feed'
+describe('feed — an open family row counts once, as a printing to pick', () => {
+  const openRow = { cardId: null, open: { kind: 'energy-type' as const, label: 'Lightning Energy' } }
+  const unknownRow = { cardId: null, open: null }
+  it('needs no identity, but needs a printing', () => {
+    assert.equal(needsIdentity(openRow), false)
+    assert.equal(needsPrinting(openRow as never), true)
+  })
+  it('an unidentified row needs an identity and is not a printing question', () => {
+    assert.equal(needsIdentity(unknownRow), true)
+    assert.equal(needsPrinting(unknownRow as never), false)
+  })
+  it('unresolvedCount skips open rows', () => {
+    assert.equal(unresolvedCount([openRow, unknownRow, { cardId: 'mee-004' }]), 1)
+  })
+})

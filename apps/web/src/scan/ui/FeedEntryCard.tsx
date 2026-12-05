@@ -88,6 +88,13 @@ import { AlternatesPopover } from './AlternatesPopover'
 import type { VoiceAction } from '../voice/actions'
 import { VoicePendingChips } from '../voice/VoiceControls'
 
+
+/** The ladder rungs that name a card from something printed on it (resolve.ts PRINTED_KEYS). */
+const PRINTED_KEY_RUNGS = new Set(['badge+number', 'number+denominator', 'name+number', 'name+denominator'])
+function isPrintedKeyRung(r: string | null | undefined): boolean {
+  return !!r && PRINTED_KEY_RUNGS.has(r)
+}
+
 export function FeedEntryCard({
   entry,
   onQuantityChange,
@@ -95,6 +102,7 @@ export function FeedEntryCard({
   onCorrect,
   onRemove,
   onDiscard,
+  onOpenReject,
   onReport,
   onOpenDetail,
   onPickerOpenChange,
@@ -126,6 +134,9 @@ export function FeedEntryCard({
    * go of (the upload path).
    */
   onDiscard?: (entry: FeedEntry) => void
+  /** "Not this card?" from an OPEN row's picker: the family was wrong, so the
+   *  row becomes an ordinary needs-input row with the same captures' guesses. */
+  onOpenReject?: (id: string) => void
   onReport: (entry: FeedEntry) => Promise<void>
   onOpenDetail: (cardId: string) => void
   /**
@@ -231,7 +242,11 @@ export function FeedEntryCard({
   const hasPhashOpinion = entry.distance >= 0
   // THE ROW IS A QUESTION, not a card. One test, `feed.isUnresolved`'s, so the
   // amber the reader sees and the row `commit.ts` will skip cannot disagree.
-  const needsInput = !entry.matched
+  // IDENTIFIED, PRINTING OPEN (2026-12-05): named at family level —
+  // "Lightning Energy" — with one control, "Which printing?". Drawn as a named
+  // row, never as "Needs your input".
+  const openFamily = !entry.matched && entry.open ? entry.open : null
+  const needsInput = !entry.matched && !openFamily
   const ocrHint = ocrHintLabel(entry.identity?.read ?? null)
   // "Remove it" is pending: the row stays, struck through, until the hold ends
   // or the reader says keep. Everything but the voice chip fades — the chip
@@ -252,7 +267,7 @@ export function FeedEntryCard({
   return (
     <div
       ref={rootRef}
-      data-entry-state={needsInput ? 'needs-input' : 'identified'}
+      data-entry-state={needsInput ? 'needs-input' : openFamily ? 'open' : 'identified'}
       data-verified={entry.verified || undefined}
       data-voice-removing={voiceRemoving || undefined}
       data-current-episode={current || undefined}
@@ -272,16 +287,16 @@ export function FeedEntryCard({
       <div
         ref={(el) => registerThumbNode(entry.id, el)}
         data-thumb-id={entry.id}
-        role={needsInput ? 'button' : undefined}
-        tabIndex={needsInput ? 0 : undefined}
-        aria-label={needsInput ? 'Identify this capture, or discard it' : undefined}
+        role={needsInput || openFamily ? 'button' : undefined}
+        tabIndex={needsInput || openFamily ? 0 : undefined}
+        aria-label={needsInput ? 'Identify this capture, or discard it' : openFamily ? `Which ${openFamily.label}?` : undefined}
         // `self-start`: the picture's own size, not the row's height — it is
         // what the hand-off courier lands on (handoff.ts), and a box taller
         // than its picture put the landing 20 px off it.
         className={`relative w-[60px] shrink-0 cursor-pointer self-start overflow-hidden rounded-md shadow-panel ${
           needsInput ? 'ring-2 ring-warning' : ''
         } ${fade}`}
-        onClick={() => (needsInput ? setPopoverOpen(!popoverOpen) : entry.cardId && onOpenDetail(entry.cardId))}
+        onClick={() => (needsInput || openFamily ? setPopoverOpen(!popoverOpen) : entry.cardId && onOpenDetail(entry.cardId))}
       >
         {entry.matched && entry.images ? (
           <CardImage low={entry.images.low} high={entry.images.high} alt={entry.name} radius={6} />
@@ -311,6 +326,10 @@ export function FeedEntryCard({
         >
           {entry.matched ? (
             entry.name
+          ) : openFamily ? (
+            <span data-open-label className="truncate">
+              {openFamily.label}
+            </span>
           ) : (
             <>
               <span className="inline-flex shrink-0 items-center gap-[3px] rounded-full bg-warning px-[6px] py-[2px] text-[9px] font-extrabold uppercase tracking-wide text-surface-primary">
@@ -332,6 +351,11 @@ export function FeedEntryCard({
                 </span>
               )}
             </>
+          ) : openFamily ? (
+            <span className="truncate">
+              {entry.alternates.length} printing{entry.alternates.length === 1 ? '' : 's'}{' '}
+              {openFamily.kind === 'energy-type' ? 'of this energy' : 'share this picture'}
+            </span>
           ) : (
             <span className="truncate">
               {/* WHAT THE SCANNER GOT, in the reader's own terms. The OCR read is
@@ -366,6 +390,20 @@ export function FeedEntryCard({
             normal printing; `resolved` is the chip, and a single printing goes
             straight there — a select with one option is furniture that teaches
             the reader to stop reading the row. */}
+        {/* THE OPEN ROW'S ONE CONTROL: the same look as a printing select,
+            opening the picker of this family's printings. */}
+        {openFamily && (
+          <div data-printing="open" className={`fe-chips mt-[3px] flex flex-wrap items-center gap-[6px] ${fade}`}>
+            <button
+              type="button"
+              onClick={() => setPopoverOpen(!popoverOpen)}
+              className="h-[26px] min-w-0 max-w-full truncate rounded-full border border-warning/60 bg-surface-primary px-[10px] text-[12px] text-text-body"
+            >
+              Which printing?
+            </button>
+            <span className="text-[11px] font-semibold text-warning">pick a printing</span>
+          </div>
+        )}
         {entry.matched && printing === 'detecting' && (
           <div
             data-printing="detecting"
@@ -381,13 +419,24 @@ export function FeedEntryCard({
                 intrinsic min-content width is its longest option, and printing
                 names are long enough to push this row past the viewport. It
                 shrinks now, and the label beside it wraps under rather than
-                widening the row. */}
+                widening the row.
+
+                NOTHING IS SHOWN AS CHOSEN until the reader chooses (2026-12-05).
+                The select used to sit on the primary printing, and a `<select>`
+                fires no change event when the option tapped is the one already
+                showing — so a reader holding a Normal copy, the commonest
+                printing there is, tapped "Normal" and the row stayed orange.
+                The placeholder makes every printing, the primary included, a
+                real pick. */}
             <select
-              value={entry.variantId ?? ''}
+              value=""
               aria-label={`Printing of ${entry.name}`}
               onChange={(ev) => onVariantChange(entry.id, Number(ev.target.value))}
               className="h-[26px] min-w-0 max-w-full truncate rounded-full border border-warning/60 bg-surface-primary px-[8px] text-[12px] text-text-body"
             >
+              <option value="" disabled>
+                Which printing?
+              </option>
               {entry.variants.map((v) => (
                 <option key={v.variantId} value={v.variantId}>
                   {v.displayName}
@@ -426,7 +475,13 @@ export function FeedEntryCard({
             <ProgressBar pct={pct} height={5} fill={pct >= 95 ? 'var(--color-change-positive)' : 'var(--color-action-brand)'} />
           </div>
         )}
-        {entry.matched && !hasPhashOpinion && pictureMatch == null && (
+        {/* WHAT NAMED IT, said only when true (2026-12-05, O5): a reader's
+            pick is theirs, and "the printed number" only when a printed-key
+            rung named the card. */}
+        {entry.matched && entry.namedBy === 'reader' && (
+          <div className={`fe-conf mt-[4px] text-[11px] text-text-muted ${fade}`}>You picked this card</div>
+        )}
+        {entry.matched && entry.namedBy !== 'reader' && !hasPhashOpinion && pictureMatch == null && isPrintedKeyRung(entry.resolvedBy) && (
           <div className={`fe-conf mt-[4px] text-[11px] text-text-muted ${fade}`}>Matched from the printed number</div>
         )}
 
@@ -441,7 +496,7 @@ export function FeedEntryCard({
                 retake" lives, and a capture with no candidates is exactly the
                 one the reader most needs a way out of. A named row only offers
                 it when there is something to swap to. */}
-            {(needsInput || entry.alternates.length > 0) && (
+            {!openFamily && (needsInput || entry.alternates.length > 0) && (
               <button
                 type="button"
                 onClick={() => setPopoverOpen(!popoverOpen)}
@@ -531,16 +586,45 @@ export function FeedEntryCard({
           // THE SAME PICKER THE STACK USED TO OPEN, in the place the capture now
           // lives. Same component, same three slots — title, the OCR hint chip,
           // and the way out — so the ask cannot drift between the two rulings.
-          title={needsInput ? 'Which card is this?' : undefined}
+          title={needsInput ? 'Which card is this?' : openFamily ? `Which ${openFamily.label}?` : undefined}
+          // The catalogue search box (O4, 2026-12-05): the way to a card no
+          // group offers. The read is a chip beside it, no longer drawn with a
+          // search icon that looked like an input and was not one.
+          searchable
           hint={
             needsInput && ocrHint ? (
               <div className="mx-[6px] mb-[6px] inline-flex items-center gap-[5px] rounded-full bg-surface-tertiary px-[8px] py-[3px] text-[11px] font-semibold text-text-secondary">
-                <Icon name="search" size={11} /> {ocrHint}
+                {ocrHint}
               </div>
             ) : null
           }
           footer={
-            needsInput ? (
+            openFamily ? (
+              <div className="mt-[4px] flex border-t border-divider-subtle pt-[6px]">
+                <button
+                  type="button"
+                  data-open-not-this
+                  onClick={() => {
+                    setPopoverOpen(false)
+                    onOpenReject?.(entry.id)
+                  }}
+                  className="flex flex-1 items-center justify-center gap-[6px] rounded-lg p-[7px] text-[12px] font-semibold text-text-muted hover:bg-surface-tertiary hover:text-text-primary"
+                >
+                  Not this card?
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPopoverOpen(false)
+                    if (onDiscard) onDiscard(entry)
+                    else onRemove(entry.id)
+                  }}
+                  className="flex flex-1 items-center justify-center gap-[6px] rounded-lg p-[7px] text-[12px] font-semibold text-text-muted hover:bg-surface-tertiary hover:text-text-primary"
+                >
+                  <Icon name="close" size={12} /> Discard and retake
+                </button>
+              </div>
+            ) : needsInput ? (
               <div className="mt-[4px] border-t border-divider-subtle pt-[6px]">
                 {entry.alternates.length === 0 && (
                   <p className="px-[6px] pb-[6px] text-[11px] text-text-muted">

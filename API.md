@@ -2064,8 +2064,8 @@ the embedding matcher existed: same keys, no `similarity` field on a match,
 same ordering.
 
 Response: `{ "matched", "confident", "resolvedBy":
-"badge+number"|"number+denominator"|"name+number"|"family-text"|"vector"|"corroborated"|"prior-only",
-"printingOpen"?: true, "matches": [...same card shape as /scan...] }`. Contract deviations from
+"badge+number"|"badge+picture"|"number+denominator"|"name+number"|"family-text"|"vector"|"corroborated"|"badge-set"|"prior-only",
+"printingOpen"?: true, "open"?: { "kind", "label" }, "matches": [...same card shape as /scan...] }`. Contract deviations from
 /scan: `distance`/`confidence` are `number|null` (a card resolved by its
 printed key was never nominated by phash — null means "no phash opinion",
 where 0 would claim an identical hash); a `similarity` field (`number|null`)
@@ -2132,6 +2132,33 @@ choices: the list is what it would have been, and they fill the slots left
 under 25, so a card's own same-picture printings always stay selectable.
 `printingOpen` is absent whenever the guard did not fire, so those responses
 are byte-identical to before it.
+
+**Energies and same-picture families (2026-12-05).** Four changes to the
+ladder; with `SCAN_EMBED_MATCH` off only the first applies.
+- **A bare number needs the picture.** A set code with a number and NO
+  denominator (`MEE` + `004`) is honoured only for a set that prints no
+  denominator, and it is confident only when the picture agrees: the vector's
+  top-1 is the card or shares its picture; or is a basic energy of the same type
+  with no one-digit-different number of that type in the set; or is within the
+  margin of the top-1. With no image index at all, a phash within the confident
+  bar may vouch, never for an energy. Otherwise the answer is unconfident with
+  the read card first.
+- **`"badge+picture"`** (a printed key): a set code with no number, and a picture
+  sure (`groupVerdict`: decisive for the group against everything outside it)
+  of one same-picture group with exactly one member in that set, names that
+  member.
+- **`"badge-set"`**: a set code with no number and no sure picture lists that
+  set's cards: those the picture or the hash nominated, or the whole set when it
+  has at most 30 cards. Unconfident, never auto-added. It does not apply when
+  the picture is decisive on a card of ANOTHER set (a misread code).
+- **`"open"`**: `{ "kind": "energy-type"|"same-art", "label" }`, present only on
+  a `printingOpen` answer. The picture is sure of a FAMILY (one picture, or one
+  basic-energy type) but not of the printing, so the card is named at family
+  level ("Lightning Energy") and the reader picks the printing. Its `matches`
+  are every printing of the family: the read set's first, then the picture's,
+  then the type's, then newest first. A `"vector"` answer that is not decisive
+  can carry `open` when its whole showable list is one family. Absent when an
+  unindexed namesake could be the card.
 
 Note: `setCode` here is the code PRINTED on 2023+ cards (SVI, DRI, ...) — a
 different namespace from PTCGL codes (`PR-SV` vs `SVP`), see

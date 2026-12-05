@@ -41,6 +41,10 @@ export const durations = {
   'scanner-voice-proof': 20,
   // Measured ~40s locally: a Vite fixture, Chromium at 428 and 390 with touch.
   'scan-review-list-proof': 50,
+  // Measured ~35s locally: a Vite fixture of the real /scan, five sizes.
+  'scan-layout-proof': 45,
+  // Measured ~41s locally: a Vite fixture, Chromium at 390, 428 (two heights) with touch and 1280.
+  'scan-picker-search-proof': 50,
   'list-table-virtualization': 8,
   'profile-owned-cards': 30,
   // Estimated from local runs (build + Chromium 70s + WebKit 9s, drawing off).

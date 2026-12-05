@@ -50,8 +50,8 @@ const wait = (page: Page, ms: number) => page.waitForTimeout(ms)
  *  is the only caller here, and each one is a 401 by design. */
 let meRequests = 0
 
-async function open(width: number, height: number): Promise<{ context: BrowserContext; page: Page; cdp: CDPSession }> {
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 3, isMobile: true, hasTouch: true })
+async function open(width: number, height: number, phone = true): Promise<{ context: BrowserContext; page: Page; cdp: CDPSession }> {
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone })
   const page = await context.newPage()
   page.on('request', (req) => { if (new URL(req.url()).pathname.endsWith('/api/me')) meRequests += 1 })
   await page.goto(url)
@@ -101,6 +101,100 @@ async function swipe(cdp: CDPSession, page: Page, x: number, y0: number, y1: num
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await wait(page, 500)
+}
+
+/**
+ * Every White Flare common has three or four printings, so every row asks
+ * "pick a printing" (the 2026-09-04 ruling). The select used to sit on the
+ * primary, and a select fires no change for the option already showing: a
+ * reader holding a Normal copy chose "Normal" and the row stayed orange
+ * (2026-12-05). Now nothing shows as chosen, and choosing the primary clears it.
+ */
+/** 2026-12-05 (O3, F09/F29): Add waits for every printing; the toast counts what the button counted. */
+async function addGate(page: Page, tag: string, r: Record<string, unknown>) {
+  await page.evaluate(() => window.harness.multi(3))
+  await wait(page, 500)
+  const bar = page.locator('[data-fab-bar] button')
+  const label0 = (await bar.innerText()).trim()
+  await bar.click({ force: true }) // aria-disabled by design: the tap jumps to the first row
+  await wait(page, 600)
+  const writes0 = await page.evaluate(() => window.harness.writes().length)
+  // The tap took the reader to the first row to pick, and its select pulses.
+  const jumped = await page.evaluate(`(() => {
+    const sel = document.querySelector('select[aria-label^="Printing of "]')
+    if (!sel) return null
+    const b = sel.getBoundingClientRect(), list = document.querySelector('[data-verify-feed]').getBoundingClientRect()
+    return { inView: b.top >= list.top && b.bottom <= list.bottom, pulse: sel.dataset.pulse === '1' }
+  })()`) as { inView: boolean; pulse: boolean } | null
+  await page.screenshot({ path: path.join(outputDir, `${tag}-10-pick-printings.png`) })
+  const selects = page.locator('select[aria-label^="Printing of "]')
+  // A picked row's select unmounts, so always take the first one left.
+  const n = await selects.count()
+  const chosen: number[] = []
+  for (let guard = 0; guard < 12 && (await selects.count()) > 0; guard++) {
+    const value = await selects.first().evaluate((s) => (s as HTMLSelectElement).options[1]!.value)
+    chosen.push(Number(value))
+    await selects.first().selectOption({ index: 1 })
+    await wait(page, 150)
+  }
+  await wait(page, 300)
+  const label1 = (await bar.innerText()).trim()
+  await bar.click({ force: true }) // aria-disabled by design: the tap jumps to the first row
+  await wait(page, 400)
+  const toast = (await page.locator('[data-toast]').innerText().catch(() => '')).trim()
+  const writes = await page.evaluate(() => window.harness.writes())
+  await page.screenshot({ path: path.join(outputDir, `${tag}-11-added.png`) })
+  // Three copies of one printing: lines fold to 1, the toast still says 3.
+  await page.evaluate(() => window.harness.multi(1, 3))
+  await wait(page, 300)
+  await page.locator('select[aria-label^="Printing of "]').first().selectOption({ index: 1 })
+  await wait(page, 200)
+  const label2 = (await bar.innerText()).trim()
+  await bar.click({ force: true }) // aria-disabled by design: the tap jumps to the first row
+  await wait(page, 300)
+  const toast2 = (await page.locator('[data-toast]').innerText().catch(() => '')).trim()
+  const sentVariants = (writes[0] ?? []).map((l) => l.variantId).sort()
+  r.addGate = { label0, writes0, jumped, selects: n, chosen, sentVariants, label1, toast, lines: writes[0]?.length ?? 0, label2, toast2 }
+  if (!BEFORE) {
+    assert.ok(jumped?.inView && jumped.pulse, `${tag}: the tap shows the first row to pick and pulses its select (${JSON.stringify(jumped)})`)
+    // Hard gate: no line goes out with a printing the reader did not choose.
+    assert.deepEqual(sentVariants, [...new Set(chosen)].sort(), `${tag}: every printing sent was the reader's pick`)
+    assert.equal(label0, 'Pick printings for 3 cards', `${tag}: the bar asks for the picks`)
+    assert.equal(writes0, 0, `${tag}: a tap on "Pick printings" sends nothing`)
+    assert.equal(label1, 'Add 3 cards', `${tag}: all picked, the bar adds`)
+    assert.equal(toast, 'Added 3 cards to your collection.', `${tag}: the toast counts what the button counted`)
+    assert.equal(label2, 'Add 3 cards', `${tag}: one row of 3 copies`)
+    assert.equal(toast2, 'Added 3 cards to your collection.', `${tag}: folded lines, same count`)
+  }
+}
+
+async function printingPick(page: Page, tag: string, r: Record<string, unknown>) {
+  await page.evaluate(() => window.harness.reset())
+  await wait(page, 700)
+  await listScrollTop(page, 0)
+  const first = page.locator('[data-verify-feed] > .flex-col > div').first()
+  const select = first.locator('select[aria-label^="Printing of "]')
+  const shownBefore = await select.evaluate((el: HTMLSelectElement) => el.selectedOptions[0]?.textContent ?? '')
+  await page.screenshot({ path: path.join(outputDir, `${tag}-8-printing-unpicked.png`) })
+  // The browser's own selection, not Playwright's `selectOption` (which fires
+  // `change` unconditionally): focus the select and type the primary's first
+  // letter. Like tapping it in a native picker, that fires `change` only if
+  // the option shown actually changes.
+  const primaryName = await select.evaluate((el: HTMLSelectElement) => [...el.options].find((o) => o.value !== '')!.textContent ?? '')
+  await select.focus()
+  await page.keyboard.press(primaryName[0]!.toUpperCase())
+  await wait(page, 300)
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  r.printing = {
+    shownBefore,
+    needsPickAfterChoosingPrimary: await first.locator('[data-printing="needs-pick"]').count(),
+    chipAfter: (await first.locator('[data-printing="resolved"]').innerText().catch(() => '')).trim(),
+  }
+  await page.screenshot({ path: path.join(outputDir, `${tag}-9-printing-picked.png`) })
+  if (!BEFORE) {
+    assert.equal(shownBefore, 'Which printing?', `${tag}: nothing shows as chosen before the reader picks`)
+    assert.equal((r.printing as { needsPickAfterChoosingPrimary: number }).needsPickAfterChoosingPrimary, 0, `${tag}: choosing the primary printing clears "pick a printing"`)
+  }
 }
 
 try {
@@ -356,12 +450,75 @@ try {
       r.chipAfterRemove = await header()
       await page.screenshot({ path: path.join(outputDir, `${tag}-7-chip-owner.png`), clip: { x: 0, y: 150, width, height: 120 } })
       if (!BEFORE) {
-        assert.match(String(r.chip), /10 cards · 2× Durant, 2× Herdier/, `${tag}: ${r.chip}`)
-        assert.match(String(r.chipAfterRemove), /9 cards · 2× Durant/, `${tag}: ${r.chipAfterRemove}`)
+        // The named form while it fits, else "N repeated" (2026-12-05 O7):
+        // never a word cut mid-way.
+        assert.match(String(r.chip), /10 cards · (2× Durant, 2× Herdier|2 repeated)/, `${tag}: ${r.chip}`)
+        assert.match(String(r.chipAfterRemove), /9 cards · (2× Durant|1 repeated)/, `${tag}: ${r.chipAfterRemove}`)
+        r.chipClipped = await page.evaluate(`(() => { const e = document.querySelector('[data-feed-repeated]'); return e ? e.scrollWidth > e.clientWidth + 1 : false })()`)
+        assert.equal(r.chipClipped, false, `${tag}: the repeated chip is not clipped`)
         assert.ok((r.chipHeight as number) < 60, `${tag}: the header stays on one line (${r.chipHeight}px)`)
       }
     }
 
+    // ── 8. An OPEN row (2026-12-05 WI-8, F17/F18): named at family level,
+    //    "Which printing?", the read set first, no percentages. And every row's
+    //    height, which sizes the camera's list floor (coords.ts). ──
+    {
+      await page.evaluate(() => window.harness.open())
+      await wait(page, 700)
+      await listScrollTop(page, 0)
+      const openRow = page.locator('[data-entry-state="open"]').first()
+      const title = (await openRow.innerText()).replace(/\s+/g, ' ')
+      r.rowHeights = (await rows(page)).map((x) => Math.round(x.box.h))
+      r.openRowText = title
+      await page.screenshot({ path: path.join(outputDir, `${tag}-8-open-row.png`) })
+      await openRow.locator('[data-printing="open"] button').click()
+      await wait(page, 600)
+      const picker = await page.evaluate(`(() => {
+        const d = document.querySelector('[role="menu"]')
+        if (!d) return null
+        return { text: d.innerText.replace(/\\s+/g, ' '), names: [...d.querySelectorAll('[role="menuitem"]')].map((i) => i.innerText.replace(/\\s+/g, ' ')) }
+      })()`) as { text: string; names: string[] } | null
+      r.openPicker = picker
+      await page.screenshot({ path: path.join(outputDir, `${tag}-9-open-picker.png`) })
+      if (!BEFORE) {
+        assert.match(title, /Lightning Energy/, `${tag}: the open row is named`)
+        assert.ok(await openRow.locator('[data-printing="open"]').count(), `${tag}: the open row asks which printing`)
+        assert.ok(await openRow.locator('[data-open-not-this]').count(), `${tag}: and offers "Not this card?"`)
+        assert.ok(picker, `${tag}: "Which printing?" opens the picker`)
+        assert.match(picker!.text, /Which Lightning Energy\?/i, `${tag}: the picker says which family`)
+        assert.doesNotMatch(picker!.text, /\d+\s?%/, `${tag}: no percentages in the picker`)
+        assert.match(picker!.names.slice(0, 2).join(' | '), /^.*Mega Evolution Energy.*\|.*Mega Evolution Energy/, `${tag}: the read set's printings first`)
+      }
+      await page.keyboard.press('Escape')
+      await wait(page, 300)
+    }
+
+    // ── 7. Picking the printing the select used to preselect. ──
+    await printingPick(page, tag, r)
+    await addGate(page, tag, r)
+
+    await context.close()
+  }
+  // The printing slot at desktop width too (no touch; the list as it lays out
+  // on a laptop), and the launcher against the last row there.
+  {
+    const [width, height] = [1280, 800]
+    const tag = `${width}x${height}`
+    const { context, page } = await open(width, height, false)
+    const r: Record<string, unknown> = {}
+    report[tag] = r
+    await printingPick(page, tag, r)
+    await addGate(page, tag, r)
+    await page.evaluate(() => window.harness.reset())
+    await wait(page, 700)
+    const fab = await page.getByRole('button', { name: 'Chat with Deck-E' }).boundingBox()
+    await listScrollTop(page, 99999)
+    await wait(page, 300)
+    const fabBox = fab && { x: fab.x, y: fab.y, w: fab.width, h: fab.height }
+    r.fabOverLastRowControls = (await lastRowControls(page)).filter((c) => overlap(fabBox, c) > 0).map((c) => c.label)
+    await page.screenshot({ path: path.join(outputDir, `${tag}-4-fab-verify.png`) })
+    if (!BEFORE) assert.deepEqual(r.fabOverLastRowControls, [], `${tag}: the launcher clears the last row's controls`)
     await context.close()
   }
   console.log(JSON.stringify(report, null, 2))

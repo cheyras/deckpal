@@ -24,7 +24,7 @@
 // `denominator` and `setCode` may not. Whatever consumes this must treat the
 // name as evidence and the other three as claims.
 
-import { PRINTED_DENOMINATOR } from './codes'
+import { PRINTED_DENOMINATOR, PRINTED_SETS } from './codes'
 
 /** What one OCR pass hands the extractor: the recogniser's lines, in reading
  *  order, already cropped to one ROI. Text only — with the crop already reduced
@@ -55,6 +55,13 @@ export interface OcrFields {
    * Absent otherwise.
    */
   badgeText?: string
+  /**
+   * The number was read BARE: a set that prints no denominator (`MEE EN 004`,
+   * `SVP EN 101`), its exact code glued to three digits (`readBareNumber`).
+   * `denominator` is null and `setCode` is that code. The server believes it
+   * only with the picture's agreement (2026-12-05). Absent otherwise.
+   */
+  numberBare?: true
 }
 
 // ─────────────────────────────────────────────────────────────── distances ──
@@ -232,6 +239,33 @@ export function resolveSetCode(
  * looser rule.
  */
 const NUMBER_PAIR = /(?<![0-9])(\d{1,3})\s*[/／|l¡i]\s*(\d{1,3})(?![0-9])/
+
+/**
+ * THE BARE NUMBER, FOR FOUR SETS ONLY (2026-12-05, F11/F12; the "no bare-number
+ * fallback" above stands for every other card). SVE, SVP, MEE and MEP print
+ * `[code] EN nnn` and no denominator, so every basic energy of the current era
+ * went unread: the strip said `MEE EN 004` and the scanner asked which of 330
+ * energies it was. The rule is narrow on purpose, and it is accepted only when
+ * no NNN/NNN pair was read on any strip line:
+ *   - the code is EXACTLY one whose printed-set row has no denominator, built
+ *     from `PRINTED_SETS` (no edit-distance allowance: `MEG`, `SVI`, `MEX` miss);
+ *   - an optional language mark, then exactly three digits, not `000`, with
+ *     nothing in between (the line is upper-cased and de-spaced first);
+ *   - not followed by a slash-like glyph and a digit (a pair whose slash was
+ *     misread is the pair rule's, not this one's);
+ *   - no digit repair (`OO4` is not `004`).
+ * A copyright line or flavour text does not put an exact three-letter code
+ * against three digits. The known false read (a main-set `SVI 004/198` cut
+ * short and misread `SVE`) is a picture that is not an energy, and the server
+ * refuses the read on the picture (resolve.ts rung 1).
+ */
+const BARE_CODES = PRINTED_SETS.filter((p) => p.denominator === null).map((p) => p.code)
+const BARE_NUMBER = new RegExp(`(${BARE_CODES.join('|')})(?:EN|FR|DE|IT|ES|PT)?([0-9]{3})(?![0-9])(?![/／|LI¡][0-9])`)
+export function readBareNumber(line: string): { setCode: string; number: string } | null {
+  const m = BARE_NUMBER.exec(line.toUpperCase().replace(/\s/g, ''))
+  if (!m || m[2] === '000') return null
+  return { setCode: m[1]!, number: m[2]! }
+}
 
 // ─────────────────────────────────────────────── the vintage corner pair ────
 
@@ -433,7 +467,29 @@ export function cleanNameLine(s: string | null | undefined): string | null {
   if (!bare || FURNITURE_WORDS.includes(bare)) return null
   // Two letters is a rarity glyph or an energy symbol, not a card name.
   if ((t.match(/\p{L}/gu) ?? []).length < 3) return null
+  if (!hasTitleLetters(t)) return null
   return t
+}
+
+/**
+ * "BASIC ENERGY" IS NOT A NAME (2026-12-05, F11/F12). A basic energy's header
+ * band reads `Basic Energy ENERGY`, `BasicEnergy`, `Energy ENERGY`: card-type
+ * furniture with no title in it, and the ladder took it as a name. A line keeps
+ * a name only if at least three letters are left once the words `basic`,
+ * `energy`, `special` (glued or spaced) and the furniture words are taken out.
+ * `Lightning Energy`, `Double Turbo Energy`, `Energy Retrieval` keep theirs.
+ * Mirrored on the server (`apps/api/src/scan/resolve.ts cleanNameRead`).
+ */
+export const NAMELESS_WORDS = ['basic', 'energy', 'special'] as const
+export function hasTitleLetters(line: string): boolean {
+  let rest = ''
+  for (const tok of line.toLowerCase().split(/\s+/)) {
+    let w = tok.replace(/[^a-zà-ÿ]/g, '')
+    if (FURNITURE_WORDS.includes(w)) continue
+    for (const n of NAMELESS_WORDS) w = w.split(n).join('')
+    rest += w
+  }
+  return rest.length >= 3
 }
 
 // ────────────────────────────────────────────────────────── the extractor ──
@@ -502,6 +558,15 @@ export function extractFields(reads: readonly RoiRead[]): OcrFields {
     if (letters > bestLetters) {
       bestLetters = letters
       name = cleaned
+    }
+  }
+
+  // ── the bare number: only when no pair was read anywhere on the strip ────
+  if (number === null) {
+    for (const line of stripLines) {
+      const bare = readBareNumber(line)
+      if (!bare) continue
+      return { name, number: bare.number, denominator: null, setCode: bare.setCode, numberBare: true }
     }
   }
 
