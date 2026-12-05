@@ -1123,6 +1123,8 @@ export interface TestHand {
   mulliganChancePct: number
   hand: HandCard[]
   prizes: HandCard[]
+  /** false when the hand has no Basic Pokémon and cannot be kept (absent on an older API). */
+  keepable?: boolean
   note: string
 }
 export interface MissingCard {

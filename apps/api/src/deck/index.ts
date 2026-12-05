@@ -31,7 +31,7 @@ export {
 } from './rules.js';
 export {
   mulberry32, expandLibrary, drawOpeningHand, partialShuffle,
-  simulateMulliganRate, hypergeometricMulligan,
+  simulateMulliganRate, hypergeometricMulligan, testHandNote,
   type Rng, type HandCard, type MulliganStats, type DrawResult,
 } from './testhand.js';
 export { normalizeName, isBasicEnergy, BRACE_TO_TYPE } from './names.js';

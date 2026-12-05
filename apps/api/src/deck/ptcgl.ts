@@ -116,7 +116,10 @@ export function parsePtcgl(text: string): ParsedDeck {
     if (/^\d/.test(cardLine)) {
       const parsed = parseCardLine(cardLine, currentSection);
       parsed.raw = raw;
-      if (Number.isNaN(parsed.quantity) || parsed.name === '') {
+      // A count of 0 (or one too large to be a number of cards) is not a card
+      // line. Passing it on reached deck_card's CHECK (quantity 1..60) and
+      // failed the whole import with a 500 after the dry run had said yes.
+      if (!Number.isSafeInteger(parsed.quantity) || parsed.quantity < 1 || parsed.name === '') {
         warnings.push({ code: 'UNRESOLVED_CARD', message: `Could not parse line: "${line}"`, line });
         continue;
       }
@@ -241,8 +244,13 @@ export function parseMassEntry(text: string): { lines: MassEntryLine[]; warnings
       warnings.push({ code: 'UNRESOLVED_CARD', message: `Could not parse Mass Entry line: "${line}"`, line });
       continue;
     }
+    const quantity = parseInt(m[1]!, 10);
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      warnings.push({ code: 'UNRESOLVED_CARD', message: `Could not parse Mass Entry line: "${line}"`, line });
+      continue;
+    }
     lines.push({
-      quantity: parseInt(m[1]!, 10),
+      quantity,
       name: m[2]!.trim(),
       setCode: m[3] ?? null,
       number: m[4] ?? null,

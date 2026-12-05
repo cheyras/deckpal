@@ -109,3 +109,17 @@ test('parenthesized card names stay intact while numbered set suffixes unwrap', 
     ['Pikachu VMAX', 'CRZ-GG', 'GG30'],
   ]);
 });
+
+test('a zero or absurd quantity is an unparseable line, not a card line with quantity 0', () => {
+  // deck_card.quantity is CHECK (1..60): a "0 Pikachu" line that parsed as a
+  // card passed the import dry run and then failed the real write with a 500.
+  const parsed = parsePtcgl('Pokémon: 2\n0 Pikachu SVI 63\n4 Pikachu ex SVI 63\n99999999999999999999 Pikachu SVI 63\n');
+  assert.deepEqual(parsed.lines.map((l) => [l.quantity, l.name]), [[4, 'Pikachu ex']]);
+  const bad = parsed.warnings.filter((w) => w.code === 'UNRESOLVED_CARD');
+  assert.deepEqual(bad.map((w) => w.line), ['0 Pikachu SVI 63', '99999999999999999999 Pikachu SVI 63']);
+
+  const mass = parseMassEntry('0 Goldeen [ME05] 13\n2 Goldeen [ME05] 13\n');
+  assert.deepEqual(mass.lines.map((l) => l.quantity), [2]);
+  assert.equal(mass.warnings.length, 1);
+  assert.equal(mass.warnings[0]!.line, '0 Goldeen [ME05] 13');
+});
