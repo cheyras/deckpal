@@ -30,6 +30,28 @@ runs the whole video, and nobody has looked at what a capture outside the
 labelled stretch shows. A capture taken while two cards are on screen at once,
 so that both appearances' own windows hold it, is right if it names either card.
 
+## Missed flips (`missed_flips.py`, `missed_resim.ts`)
+
+The replay runs the same missed-flip watch Scan.tsx runs
+(`apps/web/src/scan/ui/missedFlip.ts`, observe-only: captures are unchanged).
+Each `frames.jsonl` row where it fired carries `miss` (the `episode-miss`
+record: `lockTicks`, `gates`, `departTicks`, `runMs`, `msSincePrevCapture`)
+and `notice: 1` where the screen would say "Missed one — hold it a moment".
+
+```bash
+python scripts/scan-bench/video/missed_flips.py --run runs/<name> [--set seven|flip] [--show]
+# other thresholds, without replaying the video:
+node --import tsx scripts/scan-bench/video/missed_resim.ts --run runs/<name> --label <l> --tuning '{"noticeMinLockTicks":3}'
+python scripts/scan-bench/video/missed_flips.py --run runs/<name> --misses <l>
+```
+
+Against the ground truth it counts records and notices that fall on an
+appearance that was never captured (true) or not (false; a false notice is
+split into one inside a taken card's appearance and one over no card), the
+false notices per 60 s of appearance time, and how many uncaptured appearances
+that locked got a record, with the reason for the rest (all lock ticks
+WATCHING, fewer than 3 uncovered ticks, or judged the last card leaving).
+
 ## The strip re-read on real consecutive frames (`--rereads`, `strip_vote.ts`)
 
 `replay.ts --rereads N` also writes, after each fire, up to N more crops of the

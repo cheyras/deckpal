@@ -461,8 +461,9 @@ export interface ScanResolveMatch extends Omit<ScanMatch, 'distance' | 'confiden
  */
 export interface ScanCandidate extends ScanResolveMatch {
   /** 'read' — the resolve ladder put this card here, out of what OCR read off
-   *  the card. Absent — it came from the phash ranking. */
-  from?: 'read'
+   *  the card. 'search' — the reader found it in the picker's catalogue search
+   *  (scan/ui/pickerSearch.ts). Absent — it came from the phash ranking. */
+  from?: 'read' | 'search'
 }
 export interface ScanResolveResponse {
   matched: boolean

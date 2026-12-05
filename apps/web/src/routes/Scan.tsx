@@ -74,6 +74,7 @@ import type { CardLook } from '../scan/engine/look'
 import { gateScanResponse, judgeTie, TIE_MARGIN } from '../scan/ui/tieGate'
 import { createCardBackHolds, decideAutoCapture } from '../scan/ui/autoCapture'
 import { createPresentation, MIN_FIRE_GAP_MS, type FireKind, type Presentation } from '../scan/ui/presentation'
+import { createMissWatch, MISSED_NOTICE, type MissWatch } from '../scan/ui/missedFlip'
 import {
   captureLookDistance,
   identityKeyOf,
@@ -542,6 +543,15 @@ export function Scan() {
   const presentationRef = useRef<Presentation | null>(null)
   presentationRef.current ??= createPresentation()
   const presentation = presentationRef.current
+  /**
+   * THE MISSED FLIP (scan/ui/missedFlip.ts, field session 2026-12-05 F25): a
+   * card the policy was free to take, held ≥ 3 ticks, gone with no capture.
+   * Recorded as an `episode-miss` trace event; said on the pill only while
+   * flipping. Fed every auto-capture verdict, after the decision.
+   */
+  const missWatchRef = useRef<MissWatch | null>(null)
+  missWatchRef.current ??= createMissWatch()
+  const missWatch = missWatchRef.current
 
   /** What each capture was, for deciding afterwards whether it was the same card as the one before. */
   interface CaptureMeta {
@@ -1629,13 +1639,15 @@ export function Scan() {
   useEffect(() => {
     if (step !== 'scan') {
       presentation.reset({ forget: true })
+      missWatch.reset()
       watchSpot(null)
     } else if (binExpanded) {
       presentation.reset()
+      missWatch.reset()
       watchSpot(null)
     }
     statusFactsRef.current.watching = false
-  }, [step, binExpanded, presentation, watchSpot])
+  }, [step, binExpanded, presentation, missWatch, watchSpot])
 
   // ── AUTO-CAPTURE: the presentation episode (scan/ui/presentation.ts) ──
   //
@@ -1739,6 +1751,23 @@ export function Scan() {
         tooFar: verdict.tooFar,
       })
     }
+    // THE MISSED FLIP: this tick's verdict, after the decision. A miss rides in
+    // the tick trace like the fire does (no frame, no new record type).
+    const step_ = missWatch.observe({
+      now,
+      lockId: locked?.id ?? null,
+      look: engineState.look,
+      state: p.state,
+      candidate: verdict.kind,
+      fired: !!locked && verdict.fire && !!verdict.kind,
+      busy: captureBusyRef.current,
+      tooFar: verdict.tooFar,
+      focusWait: verdict.focusWait,
+      cardBack: verdict.cardBack,
+    })
+    if (step_.miss) recordTraceEvent('episode-miss', { ...step_.miss, noticed: step_.notice })
+    else if (step_.notice) recordTraceEvent('episode-miss', { noticed: true, late: true })
+    if (step_.notice) pushNotice(MISSED_NOTICE)
     if (locked && verdict.fire && verdict.kind) {
       const captureId = makeId('cap')
       const rec = presentation.fire({ kind: verdict.kind, now, captureId, trackId: locked.id, quad: locked.quad, look: engineState.look })
@@ -1773,7 +1802,7 @@ export function Scan() {
     f.watching = presentation.current()?.state === 'watching'
     f.aim = !locked ? null : verdict.cardBack ? 'back' : verdict.tooFar ? 'closer' : verdict.focusWait ? 'focus' : null
     f.steady = !!locked || engineState.stable.length > 0
-  }, [engineState, step, runCapture, binExpanded, presentation, watchSpot, stripRereads])
+  }, [engineState, step, runCapture, binExpanded, presentation, missWatch, pushNotice, watchSpot, stripRereads])
 
   // THE STATUS LINE'S CLOCK (scan/ui/statusLine.ts): one decision every 125 ms
   // from the facts above, with memory — enter delays, dwells, exit holds — so
@@ -1813,6 +1842,7 @@ export function Scan() {
       const captureId = makeId('cap')
       const look = engineState.locked?.id === candidate.id ? engineState.look : null
       const rec = presentation.fire({ kind: 'manual', now: performance.now(), captureId, trackId: candidate.id, quad: candidate.quad, look })
+      missWatch.fired(performance.now(), candidate.id, look)
       recordTraceEvent('episode-fire', { ...rec, scanAgain })
       void runCapture(candidate.id, 'manual', {
         captureId,

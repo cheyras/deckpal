@@ -175,6 +175,25 @@ desktop it asserts the old flex split. The engine's model assets do not load
 under this server; only the layout is measured
 (decision 2026-12-05 "Scanner camera fills the phone's width").
 
+## Scanner picker search
+
+`tests/browser/scanPickerSearch.mts` (suite `scan-picker-search-proof`) mounts
+the real Verify list, rows, picker and Add bar (`scanPickerSearchFixture.tsx`)
+in AppShell's document over six named cards and the three energies 2026-12-05
+could not name, at 390×844, 428×926 and 428×781 with touch, and 1280×800. The
+fixture server answers `/api/search` (a slow `gr`, a `grass…`, a 500 for `zzz`)
+and 401s everything else. It opens the last row's picker and checks: nothing is
+asked before two characters; the read is a chip under the box; typing fast
+sends one request per pause and aborts the abandoned one, whose late answer
+never renders; the read set's printings lead; no result shows a percentage;
+nothing overflows sideways; picking a result names the row and asks for its
+printing exactly as a suggestion's pick does; clearing the box brings the
+suggestions back without a request; a failed search leaves them. The keyboard
+is modelled two ways, since iOS cannot be run here: overlaid (the box must sit
+above a 336/346 px keyboard after focus and after results arrive) and shrinking
+the page (the viewport set 336/346 px shorter just after the tap; the box must
+land below the header and above the Add bar).
+
 ## Battles tab: in-person games, archetypes, reviews, digests
 
 `tests/browser/battlesV2.mjs` mounts the deck page's real `BattlesTab`

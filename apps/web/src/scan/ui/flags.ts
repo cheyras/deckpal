@@ -409,9 +409,10 @@ export async function recordLockEvent(video: HTMLVideoElement | null, detail: Re
 //
 // v2 dropped v1's `rn` (distance to the capture behind a refusal) and `rc`
 // (live regions): the refusal and the regions are gone. The record also carries
-// `events`, the two policy events the rows cannot show (see recordTraceEvent):
-// `episode-fire` and `repeat-outcome`. They ride inside the tick-trace record,
-// not as records of their own, so the endpoint's one image-less type covers them.
+// `events`, the policy events the rows cannot show (see recordTraceEvent):
+// `episode-fire`, `repeat-outcome` and (2026-12-05) `episode-miss`. They ride
+// inside the tick-trace record, not as records of their own, so the endpoint's
+// one image-less type covers them.
 
 export const TICK_TRACE_VERSION = 2
 const TRACE_FLUSH_MS = 10_000
@@ -486,8 +487,13 @@ export function recordTick(row: TickTraceRow): void {
  *                   undone, scanAgain, action}` (repeat.ts). `undone` is the
  *                   label that calibrates the rule — a flagged copy the reader
  *                   undid was a false break.
+ *   episode-miss    a card the policy was free to take, locked ≥ 3 ticks, gone
+ *                   with no capture (missedFlip.ts, 2026-12-05): `{lockTicks,
+ *                   gates: {size, focus, busy, unsteady}, runMs,
+ *                   msSincePrevCapture, noticed}`. `{noticed: true, late: true}`
+ *                   is a notice that waited for the next card's lock.
  */
-export function recordTraceEvent(type: 'episode-fire' | 'repeat-outcome', detail: Record<string, unknown>): void {
+export function recordTraceEvent(type: 'episode-fire' | 'repeat-outcome' | 'episode-miss', detail: Record<string, unknown>): void {
   try {
     const now = Date.now()
     if (!traceStartedAt) traceStartedAt = now
