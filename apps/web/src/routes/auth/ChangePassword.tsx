@@ -11,11 +11,12 @@
  * If it is ever switched on, GoTrue answers `reauthentication_needed` and
  * friendlyAuthError already explains what to do.
  * ───────────────────────────────────────────────────────────────────────────── */
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { supabase } from '../../lib/supabase'
 import { readSession } from '../../lib/authSession'
 import { PASSWORD_MIN_LENGTH, friendlyAuthError, passwordProblem } from '../../lib/authErrors'
 import { Field } from '../../components/ui/Field'
+import { useRefocusOnFailure } from './useRefocusOnFailure'
 import { FormAlert } from '../../components/ui/FormAlert'
 import { Button } from '../../components/ui/Button'
 import { Icon } from '../../components/Icon'
@@ -43,6 +44,9 @@ export function ChangePassword() {
     }
   }, [])
 
+  const formRef = useRef<HTMLFormElement>(null)
+  const refocus = useRefocusOnFailure(formRef)
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     if (saving) return
@@ -53,7 +57,10 @@ export function ChangePassword() {
     setConfirmError(confirmIssue)
     setFormError(null)
     setSaved(false)
-    if (pwIssue || confirmIssue) return
+    if (pwIssue || confirmIssue) {
+      refocus()
+      return
+    }
 
     setSaving(true)
     try {
@@ -67,6 +74,7 @@ export function ChangePassword() {
       setOpen(false)
     } catch (err: unknown) {
       setFormError(friendlyAuthError(err))
+      refocus()
     } finally {
       setSaving(false)
     }
@@ -111,7 +119,7 @@ export function ChangePassword() {
       )}
 
       {open && (
-        <form id="change-password-form" onSubmit={handleSubmit} noValidate className="mt-[16px] max-w-[380px]">
+        <form ref={formRef} id="change-password-form" onSubmit={handleSubmit} noValidate className="mt-[16px] max-w-[380px]">
           {formError && <FormAlert kind="error">{formError}</FormAlert>}
 
           <Field

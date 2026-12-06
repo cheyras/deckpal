@@ -160,7 +160,8 @@ omit the host.
   100kb for every other route. `/register` and `/token` keep their own 16kb
   parsers. Limits measure bytes on the wire, not characters; the text-heavy
   routes leave room for ASCII-escaped JSON as well as raw UTF-8. Oversized
-  bodies receive `413 payload_too_large`. See `SECURITY.md` → Body-size limits.
+  bodies receive `413 payload_too_large`; a body that is not valid JSON
+  receives `400 bad_request`. See `SECURITY.md` → Body-size limits.
 - **Caching.** `/series`, `/series/:seriesSlug`, `/sets/:setId` and
   `/cards/:cardId` embed ownership for a signed-in caller, so the same URL
   answers differently by identity. Anonymous requests get

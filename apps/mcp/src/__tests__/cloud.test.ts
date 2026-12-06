@@ -192,4 +192,35 @@ describe('401 with no credential — offers OAuth and the header, never the path
       assert.doesNotMatch(text, /connector URL/i, text);
     }
   });
+
+  test('a body that is not JSON gets a JSON-RPC parse error, not an HTML page with a stack trace', async () => {
+    // The body parser runs ahead of the handler, and with no error middleware
+    // express answered with its own HTML error page — outside production that
+    // page prints the stack, file paths and all, to an unauthenticated caller.
+    const res = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: '{"jsonrpc":"2.0","method":"tools/list"',
+    });
+    assert.equal(res.status, 400);
+    assert.match(res.headers.get('content-type') ?? '', /^application\/json/);
+    const text = await res.text();
+    assert.doesNotMatch(text, /node_modules|<html|SyntaxError|tools\/list/, text);
+    assert.deepEqual(JSON.parse(text), {
+      jsonrpc: '2.0',
+      error: { code: -32700, message: 'Parse error: the request body is not valid JSON.' },
+      id: null,
+    });
+  });
+
+  test('a body over the 1mb limit is a JSON 413', async () => {
+    const res = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pad: 'a'.repeat(1_100_000) }),
+    });
+    assert.equal(res.status, 413);
+    const body = (await res.json()) as { error: { code: string } };
+    assert.equal(body.error.code, 'payload_too_large');
+  });
 });

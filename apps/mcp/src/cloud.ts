@@ -1,4 +1,4 @@
-import express, { type Express, type Request, type Response } from 'express';
+import express, { type ErrorRequestHandler, type Express, type Request, type Response } from 'express';
 import type pg from 'pg';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
@@ -405,6 +405,41 @@ export function createCloudApp(): Express {
       }
     })();
   });
+
+  // express.json() runs ahead of the handler above, and its refusals never
+  // reach it. Without this, express's own fallback answered them: an HTML page
+  // that, outside production, prints the stack (file paths included) to a
+  // caller who has not authenticated. A body that is not JSON gets the JSON-RPC
+  // parse error an MCP client expects (-32700); anything else the parser
+  // refuses gets this endpoint's usual error shape. The parser's own message
+  // is never forwarded, since it quotes the offending input.
+  const onParserError: ErrorRequestHandler = (err: unknown, _req, res, next) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const refusal = err as { type?: string; status?: number; statusCode?: number };
+    const status = refusal?.status ?? refusal?.statusCode;
+    if (refusal?.type === 'entity.parse.failed') {
+      res.status(400).json({
+        jsonrpc: '2.0',
+        error: { code: -32700, message: 'Parse error: the request body is not valid JSON.' },
+        id: null,
+      });
+      return;
+    }
+    if (refusal?.type === 'entity.too.large' || status === 413) {
+      res.status(413).json({ error: { code: 'payload_too_large', message: 'Request body is too large (1 MB limit).' } });
+      return;
+    }
+    if (typeof refusal?.type === 'string' && typeof status === 'number' && status >= 400 && status < 500) {
+      res.status(status).json({ error: { code: 'bad_request', message: 'Request body could not be read.' } });
+      return;
+    }
+    console.error('[deckpal-mcp] request failed:', redactEndpoints(err));
+    res.status(500).json({ error: { code: 'internal', message: 'Internal server error' } });
+  };
+  app.use(onParserError);
 
   return app;
 }

@@ -135,6 +135,10 @@ Vercel function. Only the way the context is built differs; no tool was rewritte
   resource_metadata="<origin>/.well-known/oauth-protected-resource"` (added 2026-08-10, issue #29),
   plus `error="invalid_token"` when a credential was presented (2026-09-26), which is what tells an
   OAuth client whose one-hour access token ran out to refresh rather than start over.
+- A request body the 1 MB JSON parser refuses is answered in JSON before the token is looked at
+  (2026-12-05): not JSON ⇒ `400` with the JSON-RPC parse error
+  `{"jsonrpc":"2.0","error":{"code":-32700,…},"id":null}`; over 1 MB ⇒ `413`
+  `{ error: { code: "payload_too_large" } }`. Never express's HTML error page.
   A spec-compliant client that reads this hint runs real OAuth discovery and lands on a working
   `/authorize` — see below — instead of guessing one and 404ing against the SPA.
 - **Two credential paths offered, one credential.** OAuth 2.1 + PKCE + dynamic client registration
