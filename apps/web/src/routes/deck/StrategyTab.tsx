@@ -103,7 +103,12 @@ export function StrategyTab({
           <Icon name="book" size={14} /> Edit
         </button>
       </div>
-      <div className="rounded-xl border border-border-default bg-surface-secondary p-[20px]">
+      {/* A guide routinely carries a decklist URL, and one unbroken URL pushed
+          the whole page sideways on a phone instead of wrapping inside the
+          card. `break-word`, not `anywhere`: `anywhere` also shrinks a table's
+          columns until its words break mid-word, where the table should
+          scroll. */}
+      <div className="min-w-0 break-words rounded-xl border border-border-default bg-surface-secondary p-[20px]">
         <Suspense fallback={<div className="py-[30px] text-center text-[14px] text-text-muted">Loading guide…</div>}>
           <MarkdownView markdown={strategyMd} />
         </Suspense>

@@ -75,6 +75,9 @@ export interface DrawResult {
   hand: HandCard[];
   mulligans: number;   // number of redraws before a keepable hand
   prizes: HandCard[];  // 6 prizes from the remaining 53 (§4.1)
+  /** false when the hand shown has NO Basic Pokémon: the deck has none, or the
+   *  8-mulligan cap ran out. Such a hand cannot start a game. */
+  keepable: boolean;
 }
 
 const MAX_MULLIGANS = 8; // §4.2 / §7.4.2 safety valve
@@ -93,7 +96,24 @@ export function drawOpeningHand(library: HandCard[], rng: Rng): DrawResult {
     hand = deck.slice(0, 7);
   }
   const prizes = deck.slice(7, 13); // 6 prizes, taken after the hand (§4.1)
-  return { hand, mulligans, prizes };
+  return { hand, mulligans, prizes, keepable: hand.some((c) => c.isBasicPokemon) };
+}
+
+/**
+ * The sentence under a test hand. A deck with no Basic Pokémon (every new deck
+ * until its first one is added) runs out the mulligan cap, and used to be told
+ * it "Drew 8 mulligans before a keepable hand" above a hand it cannot keep.
+ */
+export function testHandNote(
+  draw: Pick<DrawResult, 'mulligans' | 'keepable'>, deckSize: number, basicCount: number,
+): string {
+  if (deckSize === 0) return 'This deck has no cards yet, so there is no hand to draw.';
+  if (basicCount === 0) return 'This deck has no Basic Pokémon, so no opening hand can be kept. Add at least one to start a game.';
+  const n = draw.mulligans;
+  if (!draw.keepable) return `No Basic Pokémon after ${n} mulligan${n === 1 ? '' : 's'} — this hand cannot be kept. Add more Basic Pokémon.`;
+  return n > 0
+    ? `Drew ${n} mulligan${n === 1 ? '' : 's'} before a keepable hand — your opponent may draw ${n} extra card${n === 1 ? '' : 's'}.`
+    : 'Keepable opening hand (contains a Basic Pokémon).';
 }
 
 export interface MulliganStats {
