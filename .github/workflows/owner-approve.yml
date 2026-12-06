@@ -13,18 +13,25 @@
 # door. Contributor PRs are untouched and still require the owner's human review.
 #
 # Security notes, because this workflow can approve code:
-#   • pull_request_target runs with a write-scoped token against the BASE ref.
-#     This job never checks out PR code and never runs anything from the branch —
-#     it makes one API call. That is what makes pull_request_target safe here.
+#   • The trigger is plain `pull_request`. It used to be `pull_request_target`,
+#     but from 2026-12-02 GitHub blocks that event on public repositories unless
+#     an Actions policy allows it, and every run failed to start. `pull_request`
+#     gives a PR from a branch in this repo the write scope requested below, and
+#     gives a fork PR a read-only token, so a fork could not approve anything
+#     even if it got past the checks. The job needs no secrets.
+#   • With `pull_request` the workflow file is read from the PR's own merge ref,
+#     so anyone who can push a branch here could edit it. Today that is only the
+#     owner. If collaborators with write access are ever added, revisit this.
 #   • Both the author AND the head repository are checked. A fork PR from anyone,
 #     including one that spoofs a branch name, fails the head-repo test.
+#   • The job never checks out or runs PR code; it makes one API call.
 #   • The ruleset's dismiss_stale_reviews_on_push means every push drops the
 #     approval, which is why `synchronize` is in the trigger list: the approval
 #     re-lands, and always against the newly pushed commit.
 name: Owner auto-approve
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
