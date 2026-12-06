@@ -1,6 +1,7 @@
 import type { Progress } from '../lib/api'
 import type { Goal } from '../routes/setSearch'
 import { setLevelLabel, setLevelFromCounts } from '../lib/format'
+import { collectedCount } from '../lib/setProgress'
 import { ProgressBar } from './ui/Progress'
 import { GoalSelect } from './ui/GoalSelect'
 
@@ -25,6 +26,8 @@ const GOAL_COLOR: Record<Goal, string> = {
 }
 export function ProgressCluster({ progress, goal, onGoalChange }: { progress: Progress; goal: Goal; onGoalChange: (goal: Goal) => void }) {
   const current = progress[goal]
+  // Never "0 / 0": with no total there is nothing to be a fraction of.
+  const count = collectedCount(current.owned, current.total)
   const accent = GOAL_COLOR[goal]
   // LVL stays keyed to Complete-Set completion no matter which goal is on
   // screen — it's an account-level "trainer level" reading (setLevelLabel in
@@ -40,8 +43,8 @@ export function ProgressCluster({ progress, goal, onGoalChange }: { progress: Pr
       <div className="min-w-[220px] flex-1">
         <div className="mb-[6px] flex flex-wrap items-center gap-x-[4px] text-[14px] font-bold leading-[15px] text-text-muted">
           <span>
-            <span className="text-[15px] font-extrabold text-text-primary">{current.owned}</span>
-            {' / '}{current.total} Collected
+            <span className="text-[15px] font-extrabold text-text-primary">{count.owned}</span>
+            {count.of !== null && <>{' / '}{count.of}</>} Collected
           </span>
           <GoalSelect goal={goal} onChange={onGoalChange} />
         </div>

@@ -10,6 +10,7 @@ import { CARD_SEARCH_DEFAULTS } from './setSearch'
 import { useLateEntrance } from '../lib/lateEntrance'
 import { bundledSetLogo } from '../lib/releasedSetAssets'
 import { errorMeta, usePageMeta, type PageMeta } from '../lib/seo'
+import { errorState } from '../lib/siteMeta'
 
 /**
  * This page's title and description. Counts SETS the way the heading does
@@ -145,7 +146,7 @@ function SetRow({ set, seriesSlug }: { set: SetSummary; seriesSlug: string }) {
 export function SeriesDetail() {
   const { series } = useParams({ from: '/series/$series' })
   // Issue #49: the wrapper entrance fires while this is still a spinner.
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['series', series],
     queryFn: ({ signal }) => api.seriesDetail(series, signal),
   })
@@ -163,7 +164,7 @@ export function SeriesDetail() {
     <Content cap={1200}>
       <BackPill to="/series" label="All Series" />
       {isLoading && <Spinner label="Loading sets…" />}
-      {error && <ErrorState message={(error as Error).message} className={enter} />}
+      {error && <ErrorState {...errorState(error, 'Series', () => void refetch())} className={enter} />}
       {data && (
         <>
           <h1 className="mb-[2px] mt-[16px] text-[32px] font-bold leading-[40px] text-text-primary">

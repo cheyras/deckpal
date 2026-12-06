@@ -124,7 +124,18 @@ function platePath(w: number): string {
 // The single back control for the whole app. See theme.css `.back-plate` for why
 // the silhouette is one drawn path and not a clipped box. Left padding clears the
 // nose so the chevron never crowds the point.
-export function BackPill({ to, params, label }: { to: string; params?: Record<string, string>; label: string }) {
+export function BackPill({
+  to,
+  params,
+  search,
+  label,
+}: {
+  to: string
+  params?: Record<string, string>
+  /** Search params to go back WITH (the filters the parent page was left on). */
+  search?: object
+  label: string
+}) {
   const uid = useId()
   const clipId = `back-plate-${uid}`
   const ref = useRef<HTMLAnchorElement>(null)
@@ -148,6 +159,7 @@ export function BackPill({ to, params, label }: { to: string; params?: Record<st
       ref={ref}
       to={to}
       params={params as never}
+      {...(search ? { search: search as never } : {})}
       className="back-plate inline-flex h-[28px] items-center gap-[4px] pr-[13px] pl-[21px] text-[12px] font-bold text-text-primary"
     >
       {d && (
@@ -229,10 +241,13 @@ export function Spinner({
 }
 
 export function ErrorState({
+  title = 'Something went wrong',
   message,
   className = '',
   onRetry,
 }: {
+  /** The headline. A page that knows better ("Card not found") says so. */
+  title?: string
   message: string
   className?: string
   /** Optional Retry action. Omit it and this renders exactly as before. */
@@ -240,7 +255,7 @@ export function ErrorState({
 }) {
   return (
     <div className={`flex flex-col items-center justify-center gap-[8px] py-[80px] text-center ${className}`}>
-      <div className="text-[24px] font-bold text-text-primary">Something went wrong</div>
+      <div className="text-[24px] font-bold text-text-primary">{title}</div>
       <div className="text-[14px] text-text-muted">{message}</div>
       {onRetry && (
         <Button variant="secondary" size="sm" className="mt-[4px]" onClick={onRetry}>

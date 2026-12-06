@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { cardImages, q, q1, toMajor } from '../db.js';
-import { asyncHandler, clampInt, notFound, oneOf, str, userCache } from '../http.js';
+import { asyncHandler, clampInt, escapeLike, notFound, oneOf, str, userCache } from '../http.js';
 import { optionalUserId } from '../identity.js';
 import { raritySortSql } from '../rarity.js';
 
@@ -57,7 +57,7 @@ dexRouter.get(
     if (generation && Number.isFinite(Number(generation))) where.push(`d.generation = ${p(Number(generation))}`);
     if (own === 'captured') where.push('uds.dex_id IS NOT NULL');
     if (own === 'uncaptured') where.push('uds.dex_id IS NULL');
-    if (search) where.push(`(d.name ILIKE ${p(`%${search}%`)} OR d.identifier ILIKE $${params.length})`);
+    if (search) where.push(`(d.name ILIKE ${p(`%${escapeLike(search)}%`)} OR d.identifier ILIKE $${params.length})`);
     const limitIdx = p(pageSize);
     const offsetIdx = p(offset);
 

@@ -3,7 +3,7 @@
 // reload (wiki: Frontend-Research §A.5).
 // Defaults are stripped so the canonical URL stays clean.
 
-import { pick, type SortDir, type ViewMode, type Ownership } from './searchParams'
+import { pick, text, type SortDir, type ViewMode, type Ownership } from './searchParams'
 
 export type SortKey = 'number' | 'name' | 'rarity' | 'price' | 'artist'
 export type Goal = 'complete' | 'master' | 'grandmaster'
@@ -61,8 +61,8 @@ export function validateCardSearch(raw: Record<string, unknown>): CardSearch {
     view: pick(raw.view, VIEWS, CARD_SEARCH_DEFAULTS.view),
     goal: pick(raw.goal, GOALS, CARD_SEARCH_DEFAULTS.goal),
     own: pick(raw.own, OWNS, CARD_SEARCH_DEFAULTS.own),
-    q: typeof raw.q === 'string' ? raw.q : CARD_SEARCH_DEFAULTS.q,
+    q: text(raw.q, CARD_SEARCH_DEFAULTS.q),
     page: Number.isInteger(pageNum) && pageNum > 0 ? pageNum : 1,
-    card: typeof raw.card === 'string' && raw.card ? raw.card : undefined,
+    card: text(raw.card, '') || undefined,
   }
 }

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { cardImages, q, q1, toMajor } from '../db.js';
-import { asyncHandler, catalogOrUserCache, clampInt, notFound, oneOf, str, strList } from '../http.js';
+import { asyncHandler, catalogOrUserCache, clampInt, escapeLike, notFound, oneOf, str, strList } from '../http.js';
 import { optionalUserId } from '../identity.js';
 import { setChromeUrl } from '../images/setChrome.js';
 import { pct } from '../insights/trainerLevel.js';
@@ -144,12 +144,43 @@ setsRouter.get(
       [userId, set.id],
     );
     const byGoal = new Map(progressRows.map((p) => [p.goal, p]));
+    // NO ROW IS NOT "0 OF 0". Rows are written by the first collection write to a
+    // set (recomputeSetProgress, db.ts), so a set the caller has logged nothing in
+    // has none -- for a new account, that is every set -- and reading the missing
+    // row as total 0 put "0 / 0 Collected" over a 102-card set. The denominators
+    // are catalog facts: count them here by the recompute's own definitions (card
+    // fraction / master-required pairs / all pairs), with owned left at 0. Only
+    // spent when there is a caller and no row.
+    const baseline =
+      userId !== null && progressRows.length === 0
+        ? await q1<{ complete_total: string; master_total: string; grand_total: string }>(
+            `WITH v AS (
+               SELECT c.id AS card_id, cv.is_primary, (tr.tier = 'standard') AS is_std
+                 FROM card c
+                 JOIN card_variant cv ON cv.card_id = c.id
+                 JOIN variant_tier_resolved tr ON tr.card_variant_id = cv.id
+                WHERE c.set_id = $1
+             ),
+             card_std AS (SELECT card_id, bool_or(is_std) AS has_std FROM v GROUP BY card_id)
+             SELECT count(DISTINCT v.card_id) AS complete_total,
+                    count(*) FILTER (WHERE v.is_std OR (NOT cs.has_std AND v.is_primary)) AS master_total,
+                    count(*) AS grand_total
+               FROM v JOIN card_std cs ON cs.card_id = v.card_id`,
+            [set.id],
+          )
+        : null;
+    const baselineTotal: Record<Goal, number> = {
+      complete: Number(baseline?.complete_total ?? 0),
+      master: Number(baseline?.master_total ?? 0),
+      grandmaster: Number(baseline?.grand_total ?? 0),
+    };
     const goalOut = (g: Goal) => {
       const p = byGoal.get(g);
+      const total = p?.total_required ?? baselineTotal[g];
       return {
         owned: p?.owned_required ?? 0,
-        total: p?.total_required ?? 0,
-        pct: pct(p?.owned_required ?? 0, p?.total_required ?? 0),
+        total,
+        pct: pct(p?.owned_required ?? 0, total),
         totalQuantity: p?.total_quantity ?? 0,
         ...(g === 'complete' ? { setLevel: p?.set_level ?? 0 } : {}),
       };
@@ -188,7 +219,7 @@ setsRouter.get(
     ];
     let searchSql = '';
     if (search) {
-      params.push(`%${search}%`);
+      params.push(`%${escapeLike(search)}%`);
       // Accent-insensitive name match: unaccent() folds diacritics on both sides
       // so "Poke" matches "Pokémon" (é ↔ e). local_id/number_sort are ASCII.
       searchSql = `AND (unaccent(c.name) ILIKE unaccent($${params.length}) OR c.local_id ILIKE $${params.length} OR c.number_sort ILIKE $${params.length})`;

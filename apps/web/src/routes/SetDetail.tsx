@@ -5,6 +5,7 @@ import { useParams, useSearch, useNavigate } from '@tanstack/react-router'
 import { api, type SeriesDetailResponse, type SeriesIndexResponse, type SetDetailResponse } from '../lib/api'
 import { fmtCalendarDate } from '../lib/format'
 import { catalogPath, errorMeta, usePageMeta, type PageMeta } from '../lib/seo'
+import { errorState } from '../lib/siteMeta'
 import { Content, Spinner, ErrorState, BackPill } from '../components/ui'
 import { SetHeader } from '../components/SetHeader'
 import { CHIP_STRIP_BLEED, OwnershipStrip, SearchBox, SortChips, VariantLegend, ViewToggle } from '../components/FilterControls'
@@ -21,6 +22,7 @@ import {
   type DeckeRevealDetail,
   type DeckeRevealMissDetail,
 } from '../character/host/uiTools'
+import { isTypingPatch } from './searchParams'
 import { useLateEntrance } from '../lib/lateEntrance'
 
 /**
@@ -145,7 +147,7 @@ export function SetDetail() {
   const patch = (p: Partial<CardSearch>) => {
     const next: CardSearch = { ...search, ...p }
     if (p.sort || p.own || p.goal || p.q !== undefined) next.page = 1
-    navigate({ search: next as never, resetScroll: false })
+    navigate({ search: next as never, resetScroll: false, replace: isTypingPatch(p) })
   }
 
   // Fetch the whole set once per (set, goal, sort, dir, q) with own=all. The
@@ -164,7 +166,7 @@ export function SetDetail() {
   })
   if (search.q.trim()) params.set('q', search.q.trim())
 
-  const { data, isLoading, error, isPlaceholderData } = useQuery({
+  const { data, isLoading, error, isPlaceholderData, refetch } = useQuery({
     queryKey: ['set', set, search.goal, search.sort, search.dir, search.q.trim()],
     queryFn: ({ signal }) => api.setAllCards(set, params, signal),
     placeholderData: keepPreviousData,
@@ -262,7 +264,7 @@ export function SetDetail() {
       )}
 
       {isLoading && !data && <Spinner label="Loading set…" />}
-      {error && <ErrorState message={(error as Error).message} className={enter} />}
+      {error && <ErrorState {...errorState(error, 'Set', () => void refetch())} className={enter} />}
 
       {data && (
         <>
