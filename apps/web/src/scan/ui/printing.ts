@@ -36,6 +36,35 @@
  *  the slot has no business importing the whole `FeedVariant`. */
 export interface PrintingCandidate {
   variantId: number
+  /** 'standard' (counts toward a Master set) or 'special' (stamps and the like); null when unknown. */
+  tier?: string | null
+}
+
+/**
+ * DO SPECIAL PRINTINGS FORCE A PICK? (2026-12-05 round default, owner to
+ * confirm.) `false`: a card with exactly one STANDARD printing lands on it,
+ * shown as chosen and changeable, however many stamped or special printings it
+ * also has. A card whose printings are all special counts them all. Flip to
+ * `true` to make every multi-printing card ask.
+ */
+export const SPECIAL_PRINTINGS_FORCE_A_PICK = false
+
+/** The printings that decide whether the reader must pick (see SPECIAL_PRINTINGS_FORCE_A_PICK). */
+export function decidingPrintings<T extends PrintingCandidate>(variants: readonly T[]): readonly T[] {
+  if (SPECIAL_PRINTINGS_FORCE_A_PICK) return variants
+  const standard = variants.filter((v) => v.tier === 'standard')
+  return standard.length ? standard : variants
+}
+
+/**
+ * The printing a row may take WITHOUT the reader, or null when they must pick:
+ * the one deciding printing when there is exactly one. Never "the primary of
+ * several" — that was the silent default the 2026-09-04 ruling forbids and the
+ * 12-05 session caught (O3).
+ */
+export function soleDecidingPrinting<T extends PrintingCandidate>(variants: readonly T[]): T | null {
+  const d = decidingPrintings(variants)
+  return d.length === 1 ? d[0]! : null
 }
 
 export type PrintingState = 'detecting' | 'needs-pick' | 'resolved'
@@ -59,6 +88,6 @@ export interface PrintingInput {
  */
 export function printingState(entry: PrintingInput): PrintingState {
   if (entry.detectingPrinting) return 'detecting'
-  if (entry.variants.length > 1 && !entry.printingPicked) return 'needs-pick'
+  if (decidingPrintings(entry.variants).length > 1 && !entry.printingPicked) return 'needs-pick'
   return 'resolved'
 }

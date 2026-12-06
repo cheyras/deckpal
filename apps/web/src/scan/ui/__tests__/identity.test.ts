@@ -52,15 +52,23 @@ import { IDENTITY_BACKSTOP_MS, RESOLVE_RTT_TAIL_MS } from '../deadline'
 import {
   initialIdentity,
   mergeCandidates,
+  openFamilyOf,
+  orderCandidates,
   ocrHintLabel,
   readCandidates,
-  reduceIdentity,
+  readSetIdOf,
+  reduceIdentityWith,
   resolvedIdentity,
   rowMeter,
   toPickedMatch,
   type IdentityEvent,
   type IdentityState,
 } from '../identity'
+
+// These orderings are today's machine, HOLD_HASH_CLAIM off, pinned so they keep
+// meaning it whichever way the flag ships; the held path is
+// hold-hash-claim.test.ts.
+const reduceIdentity = reduceIdentityWith({ holdHashClaim: false })
 import { TIE_MARGIN } from '../tieGate'
 import { EMBED_TIMEOUT_MS, type EmbedEvidence } from '../vectorEvidence'
 
@@ -736,3 +744,29 @@ describe('the picker’s candidates', () => {
 // list's rules — see `commitGate.test.ts`. Counting phases would have meant
 // counting a stack that empties itself, and reporting zero for a screen full of
 // unanswered rows.
+
+// 2026-12-05 (WI-8, F16/F17): an open family lands named; the read set leads the picker.
+
+describe('identity — open families and the read set first', () => {
+  const base = { matched: true, confident: false, printingOpen: true, resolvedBy: 'vector', matches: [{ cardId: 'mee-004', setId: 'mee' }] }
+  it('openFamilyOf: only an unconfident, printing-open answer with matches carries a family', () => {
+    const open = { kind: 'energy-type' as const, label: 'Lightning Energy' }
+    assert.deepEqual(openFamilyOf({ ...base, open } as never), open)
+    assert.equal(openFamilyOf({ ...base, open, confident: true } as never), null)
+    assert.equal(openFamilyOf({ ...base, open, printingOpen: false } as never), null)
+    assert.equal(openFamilyOf({ ...base, open, matches: [] } as never), null)
+    assert.equal(openFamilyOf({ ...base } as never), null)
+    assert.equal(openFamilyOf(null), null)
+  })
+  it('readSetIdOf: a badge with or without its language suffix', () => {
+    assert.equal(readSetIdOf('MEE'), 'mee')
+    assert.equal(readSetIdOf('MEE EN'), 'mee')
+    assert.equal(readSetIdOf(null), null)
+    assert.equal(readSetIdOf('ZZZ'), null)
+  })
+  it('orderCandidates: the read set first, stable otherwise', () => {
+    const cs = [{ setId: 'sve', id: 1 }, { setId: 'mee', id: 2 }, { setId: 'sm1', id: 3 }, { setId: 'mee', id: 4 }]
+    assert.deepEqual(orderCandidates(cs, 'mee').map((c) => c.id), [2, 4, 1, 3])
+    assert.deepEqual(orderCandidates(cs, null).map((c) => c.id), [1, 2, 3, 4])
+  })
+})

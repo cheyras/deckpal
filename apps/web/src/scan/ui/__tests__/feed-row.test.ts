@@ -225,6 +225,31 @@ describe('a resolved row stops asking', () => {
     })
     assert.match(render(resolved), /data-printing="needs-pick"/)
   })
+
+  it('shows no printing as chosen until the reader picks, so the primary is a real pick too', () => {
+    // A select fires no change event for the option already showing. Sat on
+    // the primary ("Normal"), a reader holding a Normal copy could not clear
+    // "pick a printing" by choosing Normal (2026-12-05).
+    const html = render(
+      row({
+        id: 'cap-4',
+        cardId: 'sv10.5w-075',
+        matched: true,
+        name: 'Herdier',
+        images: { low: 'l', high: 'h' },
+        identity: null,
+        variantId: 1,
+        variants: [
+          { variantId: 1, displayName: 'Normal', isPrimary: true, kind: 'normal', tier: null, ownedQuantity: 0 },
+          { variantId: 2, displayName: 'Reverse Holo', isPrimary: false, kind: 'reverse', tier: null, ownedQuantity: 0 },
+        ],
+      }),
+    )
+    const select = html.match(/<select[^>]*aria-label="Printing of Herdier"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? ''
+    assert.match(select, /<option value="" disabled="" selected="">Which printing\?<\/option>/)
+    assert.doesNotMatch(select, /<option value="1" selected=""/, 'the primary is offered, not preselected')
+    assert.match(select, /<option value="1">Normal<\/option>/)
+  })
 })
 
 // ── the row cannot be wider than the list (owner ruling, 2026-09-07) ─────────
@@ -306,10 +331,23 @@ describe('the match meter', () => {
     assert.equal(html.includes('Matched from the printed number'), false)
   })
 
-  it('a ladder-named row the picture never nominated says it was matched from the print', () => {
-    const html = render({ ...NAMED, confidence: 0, distance: -1, similarity: null })
+  it('a row a printed-key rung named says it was matched from the print', () => {
+    const html = render({ ...NAMED, confidence: 0, distance: -1, similarity: null, namedBy: 'ladder', resolvedBy: 'badge+number' })
     assert.match(html, /Matched from the printed number/)
     assert.equal(html.includes('· dist'), false)
+  })
+
+  // 2026-12-05, O5: the label was on a Metal Energy the reader picked, when
+  // nothing printed had been read beyond the set code.
+  it('a reader pick says the reader picked it, never "the printed number"', () => {
+    const html = render({ ...NAMED, confidence: 0, distance: -1, similarity: null, namedBy: 'reader', resolvedBy: null })
+    assert.match(html, /You picked this card/)
+    assert.equal(/Matched from the printed number/.test(html), false)
+  })
+
+  it('a ladder answer that was not a printed key claims nothing', () => {
+    const html = render({ ...NAMED, confidence: 0, distance: -1, similarity: null, namedBy: 'ladder', resolvedBy: 'name' })
+    assert.equal(/Matched from the printed number|You picked/.test(html), false)
   })
 })
 

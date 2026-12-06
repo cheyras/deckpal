@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { MIN_FIRE_GAP_MS } from '../presentation'
+import { MISSED_NOTICE } from '../missedFlip'
 import {
   initialStatus,
   MIN_CHANGE_GAP_MS,
@@ -102,6 +103,25 @@ describe('status line — what the owner sees', () => {
     const ask = changes.find((c) => c.msg.key === 'same')!
     assert.deepEqual(ask.msg.actions, ['add-copy', 'skip'])
     assert.equal(final.shown.key, 'same', 'still asking 9 s later')
+  })
+
+  it('"Missed one" holds its 2 s through the next card’s capture, which follows it (2026-12-05)', () => {
+    // Flipping fast: card A taken at 0, the next card missed, the pill says so
+    // at 1,500 ms, and card C is captured at 2,250 ms. The notice is read in
+    // full; "Captured ✓" for C comes when it is over, not instead of it.
+    const { changes } = run(
+      (now) => ({
+        capture: now >= 2_250 ? { seq: 2, at: 2_250 } : { seq: 1, at: 0 },
+        watching: now < 1_000 || now >= 2_250,
+        notice: now >= 1_500 ? { seq: 1, text: MISSED_NOTICE } : null,
+      }),
+      6_000,
+    )
+    const missed = changes.find((c) => c.msg.text === MISSED_NOTICE)!
+    assert.equal(missed.at, 1_500)
+    const after = changes[changes.indexOf(missed) + 1]!
+    assert.equal(after.at - missed.at, STATUS_SPECS.notice.dwell, 'the notice is not cut by the capture')
+    assert.equal(after.msg.text, 'Captured ✓', 'the capture it held back is still said')
   })
 
   it('a card back, too far, focusing: shown only once they have held, never while the card is being watched', () => {
@@ -217,7 +237,7 @@ describe('status line — properties over random sessions', () => {
           const shownFor = f.now - shownAt
           if (shownFor < from.dwell) {
             assert.ok(
-              to.pri < from.pri || cur.key === 'captured',
+              to.pri < from.pri || (cur.key === 'captured' && prev.key !== 'notice'),
               `seed ${seed} @${f.now}: "${prev.text}" replaced after ${shownFor} ms (< ${from.dwell}) by lower-priority "${cur.text}"`,
             )
           }

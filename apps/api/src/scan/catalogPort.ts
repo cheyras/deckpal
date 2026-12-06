@@ -10,7 +10,7 @@
 import { EMBED_MODEL_ID, embedStamp } from '@deckpal/matching';
 import { q } from '../db.js';
 import { CARD_TEXT_NORMALIZER_VERSION } from '@deckpal/db/cardText';
-import type { CatalogCard, CatalogPort } from './resolve.js';
+import { SMALL_SET_MAX, type CatalogCard, type CatalogPort } from './resolve.js';
 import { MAX_POOL_ROWS, type FamilyTextCard } from './familyText.js';
 import { diffPrintedSetCodes, printedSetCodesAsOf, type CardSetAbbrevRow } from './printedSetCode.js';
 
@@ -23,6 +23,8 @@ interface CardRow {
   set_tcgdex_id: string;
   set_name: string;
   series_tcgdex_id: string;
+  /** Only `SELECT` carries it; the rung-9 projection does not. */
+  released_on?: string | null;
 }
 
 interface CardTextRow extends CardRow {
@@ -40,6 +42,7 @@ function shape(r: CardRow): CatalogCard {
     setName: r.set_name,
     seriesId: r.series_tcgdex_id,
     rarity: r.rarity,
+    ...(r.released_on !== undefined ? { releasedOn: r.released_on } : {}),
   };
 }
 
@@ -58,7 +61,7 @@ function shapeText(r: CardTextRow): FamilyTextCard {
 const SELECT = `
   SELECT c.tcgdex_id, c.name, c.local_id, c.local_id_numeric, c.rarity,
          cs.tcgdex_id AS set_tcgdex_id, cs.name AS set_name,
-         ser.tcgdex_id AS series_tcgdex_id
+         ser.tcgdex_id AS series_tcgdex_id, cs.released_on::text AS released_on
     FROM card c
     JOIN card_set cs ON cs.id = c.set_id
     JOIN series ser  ON ser.id = cs.series_id
@@ -149,6 +152,16 @@ export const pgCatalogPort: CatalogPort = {
     const rows = await q<CardRow>(
       `${SELECT} AND c.tcgdex_id = ANY($1::text[]) LIMIT ${ROW_LIMIT}`,
       [[...cardIds]],
+    );
+    return rows.map(shape);
+  },
+
+  // Rung 2's small-set offer (WI-7c): every card of one set, catalogue order.
+  // One row past SMALL_SET_MAX is enough to know a set is not small.
+  async bySet(setId) {
+    const rows = await q<CardRow>(
+      `${SELECT} AND cs.tcgdex_id = $1 ORDER BY c.local_id_numeric NULLS LAST, c.local_id LIMIT ${SMALL_SET_MAX + 1}`,
+      [setId],
     );
     return rows.map(shape);
   },

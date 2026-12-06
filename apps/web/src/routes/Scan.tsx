@@ -8,6 +8,7 @@ import type { CaptureResult } from '../scan/engine/contract'
 import { useCamera } from '../scan/ui/camera'
 import { useScanEngine } from '../scan/ui/useScanEngine'
 import { CameraStage } from '../scan/ui/CameraStage'
+import { soleDecidingPrinting } from '../scan/ui/printing'
 import { VerifyFeed } from '../scan/ui/VerifyFeed'
 import { PrimaryActionBar } from '../scan/ui/PrimaryActionBar'
 import { UploadFallback } from '../scan/ui/UploadFallback'
@@ -33,19 +34,24 @@ import {
   narrowedIdentity,
   OCR_NARROW_TIMEOUT_MS,
   readCardFields,
+  readStripFields,
   resolveWithOcr,
 } from '../scan/ui/ocrNarrow'
+import { resolveVoted } from '../scan/ui/stripOverride'
+import { createStripRereads } from '../scan/ui/stripReread'
 import {
   identityOutcome,
   identityRecord,
   initialIdentity,
+  orderCandidates,
+  readSetIdOf,
   reduceIdentity,
   resolvedIdentity,
   rowMeter,
   type IdentityEvent,
   type IdentityState,
 } from '../scan/ui/identity'
-import { addArrival, commitGate, feedTotals, firstUnresolvedId, resolveRow, runningOwned, unresolvedCount } from '../scan/ui/feed'
+import { addArrival, commitGate, feedTotals, firstUnresolvedId, printingsToPick, resolveRow, runningOwned, unresolvedCount } from '../scan/ui/feed'
 import { loadSort, saveSort, sortRows, type FeedSort } from '../scan/ui/sort'
 import { createOcrStage } from '../scan/ocr/staging'
 import type { OcrRead } from '../scan/ocr/pipeline'
@@ -60,7 +66,7 @@ import {
   withTimeout,
 } from '../scan/ui/deadline'
 import { toScanBytes } from '../scan/ui/uploadNormalize'
-import { canonicalSquareMap, framePointToCss, quadPose } from '../scan/ui/coords'
+import { cameraSlotHeight, canonicalSquareMap, framePointToCss, quadPose, SCAN_LIST_FLOOR_PX, SCAN_TITLE_PX, SCAN_TOOLBAR_PX } from '../scan/ui/coords'
 import { DURATION } from '../scan/ui/motion'
 import type { FeedEntry, FeedVariant, StackItem } from '../scan/ui/types'
 import type { Quad } from '../scan/engine/contract'
@@ -68,6 +74,7 @@ import type { CardLook } from '../scan/engine/look'
 import { gateScanResponse, judgeTie, TIE_MARGIN } from '../scan/ui/tieGate'
 import { createCardBackHolds, decideAutoCapture } from '../scan/ui/autoCapture'
 import { createPresentation, MIN_FIRE_GAP_MS, type FireKind, type Presentation } from '../scan/ui/presentation'
+import { createMissWatch, MISSED_NOTICE, type MissWatch } from '../scan/ui/missedFlip'
 import {
   captureLookDistance,
   identityKeyOf,
@@ -78,7 +85,7 @@ import {
   type IdentityKey,
   type RepeatResolution,
 } from '../scan/ui/repeat'
-import { initialStatus, nextStatus, type StatusActionId, type StatusFacts, type StatusMessage } from '../scan/ui/statusLine'
+import { initialStatus, nextStatus, seenIn, type StatusActionId, type StatusFacts, type StatusMessage } from '../scan/ui/statusLine'
 import { createLaunchQueue, deliverToRow, deliverToTray, rectIn } from '../scan/ui/handoff'
 import { createFocusGate } from '../scan/ui/focusGate'
 import { cardSideFraction } from '../scan/ui/sizeGate'
@@ -212,6 +219,21 @@ export function Scan() {
 
   const videoRef = useRef<HTMLVideoElement>(null)
   const stageWrapRef = useRef<HTMLDivElement>(null)
+  /** The scan column under the app header (the title row and the stage), measured: cameraSlotHeight's input. */
+  const [stageSize, setStageSize] = useState<{ w: number; h: number } | null>(null)
+  useEffect(() => {
+    const el = stageWrapRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      const w = Math.round(el.clientWidth)
+      const h = Math.round(el.clientHeight)
+      setStageSize((prev) => (prev && prev.w === w && prev.h === h ? prev : { w, h }))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [step])
   const flyLayerRef = useRef<HTMLDivElement>(null)
   const cameraBoxRef = useRef({ width: 0, height: 0 })
   const frameSizeRef = useRef({ width: 0, height: 0 })
@@ -398,6 +420,17 @@ export function Scan() {
   const ocrOn = ocrEnabledFor(access.isOwner)
   const ocrOnRef = useRef(ocrOn)
   ocrOnRef.current = ocrOn
+  // THE STRIP RE-READ (scan/ui/stripReread.ts): more frames of the card just
+  // taken, grabbed on later ticks while the episode watches it, read only when
+  // the capture's own strip read no number pair, and voted on.
+  const captureFnRef = useRef(capture)
+  captureFnRef.current = capture
+  const stripRereadsRef = useRef<ReturnType<typeof createStripRereads> | null>(null)
+  stripRereadsRef.current ??= createStripRereads({
+    grab: async (trackId) => (await captureFnRef.current(trackId)).blob,
+    read: readStripFields,
+  })
+  const stripRereads = stripRereadsRef.current
   const voiceFeature = access.features.some((f) => f.key === 'scanner_voice' && f.enabled)
   const lastCaptureIdRef = useRef<string | null>(null)
   const voice = useScannerVoice({
@@ -510,6 +543,15 @@ export function Scan() {
   const presentationRef = useRef<Presentation | null>(null)
   presentationRef.current ??= createPresentation()
   const presentation = presentationRef.current
+  /**
+   * THE MISSED FLIP (scan/ui/missedFlip.ts, field session 2026-12-05 F25): a
+   * card the policy was free to take, held ≥ 3 ticks, gone with no capture.
+   * Recorded as an `episode-miss` trace event; said on the pill only while
+   * flipping. Fed every auto-capture verdict, after the decision.
+   */
+  const missWatchRef = useRef<MissWatch | null>(null)
+  missWatchRef.current ??= createMissWatch()
+  const missWatch = missWatchRef.current
 
   /** What each capture was, for deciding afterwards whether it was the same card as the one before. */
   interface CaptureMeta {
@@ -642,8 +684,11 @@ export function Scan() {
     setFeed((prev) =>
       prev.map((e) => {
         if (e.cardId !== cardId || e.variants.length > 0) return e
-        const primary = variants.find((v) => v.isPrimary) ?? variants[0]
-        return { ...e, variants, variantId: e.variantId ?? primary?.variantId ?? null }
+        // NO SILENT PRIMARY (2026-12-05, O3): a row takes a printing on its own
+        // only when there is exactly one to take (printing.ts soleDecidingPrinting);
+        // otherwise `variantId` stays null until the reader (or voice) picks.
+        const sole = soleDecidingPrinting(variants)
+        return { ...e, variants, variantId: e.variantId ?? sole?.variantId ?? null }
       }),
     )
   }, [])
@@ -752,11 +797,14 @@ export function Scan() {
       // (`FeedEntry.captureId`), so the row, its capture record and its identity
       // record are all one string.
       const rowId = stackItem.id
+      // IDENTIFIED, PRINTING OPEN (2026-12-05): the family is the row's name and
+      // its printings (the server's order, the read set first) are its choices.
+      const open = !identity && st.phase === 'open' && st.open ? st.open : null
       const entry: FeedEntry = {
         id: rowId,
         cardId: identity?.cardId ?? null,
         matched: !!identity,
-        name: identity?.name ?? 'Unidentified card',
+        name: identity?.name ?? open?.label ?? 'Unidentified card',
         setName: identity?.setName ?? '',
         setId: identity?.setId ?? null,
         number: identity?.number ?? '',
@@ -773,12 +821,20 @@ export function Scan() {
         // `-1`/`0` on an unresolved row. FeedEntryCard reads the -1 and shows
         // the picture's match, provenance, or nothing instead of a hash meter.
         ...(identity ? rowMeter(identity, st.by) : { confidence: 0, distance: -1, similarity: null }),
+        namedBy: identity ? (st.by === 'phash' ? 'phash' : st.by === 'reader' ? 'reader' : 'ladder') : null,
+        resolvedBy: st.resolveVerdict?.resolvedBy ?? null,
         quantity: 1,
         variantId: null,
         variants: [],
         printingPicked: false,
         detectingPrinting: false,
-        alternates: st.candidates,
+        alternates: open
+          ? orderCandidates(
+              st.candidates.filter((c) => c.from === 'read'),
+              readSetIdOf(st.read?.setCode ?? null),
+            )
+          : st.candidates,
+        open,
         // The SHUTTER's clock, not this moment's — a capture now waits seconds
         // for its verdict, and `identityRecord`'s `msToResolve` measures from
         // the first.
@@ -792,7 +848,7 @@ export function Scan() {
         identity: identity ? null : st,
         repeatOf,
       }
-      rowNameRef.current.set(rowId, identity?.name ?? null)
+      rowNameRef.current.set(rowId, identity?.name ?? open?.label ?? null)
       setFeed((prev) => addArrival(prev, entry))
       if (identity) void loadVariants(identity.cardId)
       return rowId
@@ -1061,7 +1117,7 @@ export function Scan() {
       // second transition to schedule anything. The guard stays anyway, because
       // "one flight per capture" is cheaper to hold here than to re-derive from
       // the reducer's terminality every time either file changes.
-      if ((next.phase === 'confident' || next.phase === 'needs-you') && !landingRef.current.has(id)) {
+      if ((next.phase === 'confident' || next.phase === 'open' || next.phase === 'needs-you') && !landingRef.current.has(id)) {
         const item = captureDataRef.current.get(id)
         if (item) {
           landingRef.current.add(id)
@@ -1233,8 +1289,19 @@ export function Scan() {
       //
       // The READ only. The narrowing round trip runs behind the identify, once
       // there are `priorMatches` for it to re-rank — see below.
+      //
+      // With the strip re-read folded in (stripReread.ts): the frames grabbed
+      // since the shutter are read and voted on before the read is handed on —
+      // inside the same budget, so the capture still settles once.
+      if (ocrOnRef.current) stripRereads.open(captureId, result.trackId, performance.now())
       const ocrReadPromise: Promise<OcrRead | null> = ocrOnRef.current
-        ? withTimeout(readCardFields(result.blob), OCR_NARROW_TIMEOUT_MS, 'ocr').catch(() => null)
+        ? withTimeout(
+            readCardFields(result.blob).then((read) => stripRereads.settle(captureId, read, () => performance.now())),
+            OCR_NARROW_TIMEOUT_MS,
+            'ocr',
+          )
+            .catch(() => null)
+            .finally(() => stripRereads.drop(captureId))
         : Promise.resolve(null)
 
       // ── AND THE IMAGE RUNG, BESIDE IT, ON THE SAME TERMS ──────────────────
@@ -1354,7 +1421,18 @@ export function Scan() {
             // `toResolveBody` is the one place that decides whether the pair is
             // worth a round trip, and with no vector it decides exactly what
             // this line used to decide on its own.
-            outcome = await resolveWithOcr(read, res?.matches ?? [], embed.vectorMatches, signal)
+            // A strip vote that outvoted the capture's own pair is kept only if
+            // the card it resolves to is the one the name or picture point at
+            // (stripOverride.ts); otherwise the capture's own read is resolved.
+            const vectors = embed.vectorMatches
+            const voted = await resolveVoted(
+              read,
+              (r) => resolveWithOcr(r, res?.matches ?? [], vectors, signal),
+              (o) => o.resolved,
+              [...(res?.matches ?? []), ...vectors],
+            )
+            if (voted.read !== read) dispatchIdentity(stackItem.id, { type: 'read', read: voted.read })
+            outcome = voted.result
           } finally {
             done()
           }
@@ -1400,7 +1478,10 @@ export function Scan() {
             const top = resolvedIdentity(outcome.resolved)
             if (!top) return prev
             // The ladder named it, so its meter is the ladder's (`rowMeter`).
-            const next = resolveRow(prev, row.id, { ...top, ...rowMeter({ ...top, similarity: top.similarity ?? null }, 'printing') })
+            const next = resolveRow(prev, row.id, { ...top, ...rowMeter({ ...top, similarity: top.similarity ?? null }, 'printing') }, false, {
+              namedBy: 'ladder',
+              resolvedBy: outcome.resolved?.resolvedBy ?? null,
+            })
             // The name that stuck, for the pill (`finalNameRef`), and the key a
             // later capture is compared with. A "Same as last scan" flag set on
             // the hash's name is re-asked on this one: a corrected row that is
@@ -1487,7 +1568,7 @@ export function Scan() {
       // function's, and no longer anything the reader has to wait through.
       markArrived()
     },
-    [dispatchIdentity, markFinal, trackUrl, step],
+    [dispatchIdentity, markFinal, trackUrl, step, stripRereads],
   )
 
   /** What a capture is, from the moment its shutter fires (the presentation episode's side of it). */
@@ -1558,13 +1639,15 @@ export function Scan() {
   useEffect(() => {
     if (step !== 'scan') {
       presentation.reset({ forget: true })
+      missWatch.reset()
       watchSpot(null)
     } else if (binExpanded) {
       presentation.reset()
+      missWatch.reset()
       watchSpot(null)
     }
     statusFactsRef.current.watching = false
-  }, [step, binExpanded, presentation, watchSpot])
+  }, [step, binExpanded, presentation, missWatch, watchSpot])
 
   // ── AUTO-CAPTURE: the presentation episode (scan/ui/presentation.ts) ──
   //
@@ -1668,6 +1751,23 @@ export function Scan() {
         tooFar: verdict.tooFar,
       })
     }
+    // THE MISSED FLIP: this tick's verdict, after the decision. A miss rides in
+    // the tick trace like the fire does (no frame, no new record type).
+    const step_ = missWatch.observe({
+      now,
+      lockId: locked?.id ?? null,
+      look: engineState.look,
+      state: p.state,
+      candidate: verdict.kind,
+      fired: !!locked && verdict.fire && !!verdict.kind,
+      busy: captureBusyRef.current,
+      tooFar: verdict.tooFar,
+      focusWait: verdict.focusWait,
+      cardBack: verdict.cardBack,
+    })
+    if (step_.miss) recordTraceEvent('episode-miss', { ...step_.miss, noticed: step_.notice })
+    else if (step_.notice) recordTraceEvent('episode-miss', { noticed: true, late: true })
+    if (step_.notice) pushNotice(MISSED_NOTICE)
     if (locked && verdict.fire && verdict.kind) {
       const captureId = makeId('cap')
       const rec = presentation.fire({ kind: verdict.kind, now, captureId, trackId: locked.id, quad: locked.quad, look: engineState.look })
@@ -1685,6 +1785,15 @@ export function Scan() {
         look: engineState.look,
       })
     }
+    // The strip re-read's frames: the episode's card, on its lock, while watched.
+    const ep = presentation.current()
+    stripRereads.tick({
+      now,
+      episodeCaptureId: ep?.captureId ?? null,
+      watching: ep?.state === 'watching',
+      lockedTrackId: locked?.id ?? null,
+      sharpness: engineState.sharpness ?? null,
+    })
     // The spot the engine reports the look of next tick: where the episode's
     // card lies (EngineState.spotLook).
     watchSpot(presentation.watchQuad())
@@ -1693,14 +1802,15 @@ export function Scan() {
     f.watching = presentation.current()?.state === 'watching'
     f.aim = !locked ? null : verdict.cardBack ? 'back' : verdict.tooFar ? 'closer' : verdict.focusWait ? 'focus' : null
     f.steady = !!locked || engineState.stable.length > 0
-  }, [engineState, step, runCapture, binExpanded, presentation, watchSpot])
+  }, [engineState, step, runCapture, binExpanded, presentation, missWatch, pushNotice, watchSpot, stripRereads])
 
   // THE STATUS LINE'S CLOCK (scan/ui/statusLine.ts): one decision every 125 ms
   // from the facts above, with memory — enter delays, dwells, exit holds — so
   // the pill says one thing long enough to be read.
   useEffect(() => {
     if (step !== 'scan') return
-    let line = initialStatus(performance.now())
+    // From the facts as they stand: nothing already shown replays (O1).
+    let line = initialStatus(performance.now(), seenIn(statusFactsRef.current))
     const timer = window.setInterval(() => {
       const visible = visibleCaptureIdRef.current
       line = nextStatus(line, {
@@ -1732,6 +1842,7 @@ export function Scan() {
       const captureId = makeId('cap')
       const look = engineState.locked?.id === candidate.id ? engineState.look : null
       const rec = presentation.fire({ kind: 'manual', now: performance.now(), captureId, trackId: candidate.id, quad: candidate.quad, look })
+      missWatch.fired(performance.now(), candidate.id, look)
       recordTraceEvent('episode-fire', { ...rec, scanAgain })
       void runCapture(candidate.id, 'manual', {
         captureId,
@@ -1873,6 +1984,17 @@ export function Scan() {
     },
     [presentation, recordRowOutcome],
   )
+  /** "Not this card?" on an open row: the family is dropped and the row asks
+   *  what the card is, with every guess the capture had (2026-12-05). */
+  const rejectOpenFamily = useCallback((id: string) => {
+    setFeed((prev) =>
+      prev.map((e) =>
+        e.id === id && e.open
+          ? { ...e, open: null, name: 'Unidentified card', alternates: e.identity?.candidates ?? e.alternates }
+          : e,
+      ),
+    )
+  }, [])
   // An Undo for a list that has gone (the reader left /scan) must not stay up.
   useEffect(() => () => dismissRemovalUndo(), [])
 
@@ -1961,6 +2083,13 @@ export function Scan() {
   const pendingCommitRef = useRef<PlannedCommit | null>(null)
   const doCommit = useCallback(async (acknowledgedUnresolved = false) => {
     const gate = commitGate(feedRef.current, acknowledgedUnresolved, voice.hasVerifyWarnings())
+    if (gate.pickPrintings) {
+      // "Pick printings for N cards": take the reader to the first one.
+      setCommitConfirm(null)
+      const rowId = gate.firstRowId ?? null
+      if (rowId) setScrollTo((s) => ({ id: rowId, signal: s.signal + 1 }))
+      return
+    }
     if (!gate.proceed) {
       setCommitConfirm(gate.prompt ? { prompt: gate.prompt, rowId: firstUnresolvedId(viewRef.current) } : null)
       return
@@ -1983,6 +2112,13 @@ export function Scan() {
       const sent = new Set(plan.rowIds)
       const remaining = feedRef.current.filter((e) => !sent.has(e.id))
       setFeed((prev) => prev.filter((e) => !sent.has(e.id)))
+      // The "Same card again · Undo" of a row that has just been added refers
+      // to nothing in the list any more (O1): forget it.
+      for (const id of sent) flaggedRef.current.delete(id)
+      if (sameRowRef.current && sent.has(sameRowRef.current)) {
+        sameRowRef.current = null
+        statusFactsRef.current.same = null
+      }
       // THE WHOLE CACHE, not a filtered one. `FeedVariant.ownedQuantity` is a
       // reading of the collection taken before this write, and this write just
       // changed it — swipe review quotes it as "resulting total", so a stale
@@ -1992,11 +2128,17 @@ export function Scan() {
       // different things since 2026-09-07.
       variantsCache.current.clear()
       if (result.applied > 0) {
-        setCelebration(
-          result.unresolved.length
-            ? `Added ${result.applied} card${result.applied === 1 ? '' : 's'}. ${result.unresolved.length} still need a printing picked.`
-            : `Added ${result.applied} card${result.applied === 1 ? '' : 's'} to your collection.`,
-        )
+        const n = result.cards
+        if (!result.complete) {
+          // Do not print a number that may be wrong (2026-12-05).
+          console.warn('[scan] batch applied fewer lines than sent', { sent: plan.items.length, applied: result.applied })
+          setCelebration('Added some of these — check your collection.')
+        } else
+          setCelebration(
+            result.unresolved.length
+              ? `Added ${n} card${n === 1 ? '' : 's'}. ${result.unresolved.length} still need${result.unresolved.length === 1 ? 's' : ''} a card picked.`
+              : `Added ${n} card${n === 1 ? '' : 's'} to your collection.`,
+          )
       }
       // Nothing left to review — head back to a fresh scan rather than
       // leaving the reader stranded on an empty Verify screen.
@@ -2053,12 +2195,38 @@ export function Scan() {
 
   const totalQuantity = feedTotals(feed).cards
   const commitCount = feed.reduce((n, e) => n + (e.cardId ? e.quantity : 0), 0)
+  // ADD WAITS FOR EVERY PRINTING (2026-12-05, feed.ts needsPrinting): rows, not copies.
+  const pickCount = printingsToPick(feed).length
   // Only a hard 'unavailable' (no getUserMedia at all) falls back to upload.
   // 'denied' still renders CameraStage — its own overlay offers "Try camera
   // again", which is the more useful next step than jumping straight to a
   // file picker for a permission the reader might simply re-grant.
   const showCamera = supportsCamera && camState !== 'unavailable'
   const showVoice = voiceFeature && voice.supported && showCamera
+  // THE CAMERA FILLS THE PHONE'S WIDTH (2026-12-05, coords.ts cameraSlotHeight).
+  // Null off portrait, with the bin expanded, or before the stage is measured:
+  // the flex split as before.
+  // The "Scan" title row folds away on the scan step only when the square
+  // would otherwise fall short of the column's width (a short phone: 390×664);
+  // its help button joins the capture bar. `stageSize` is measured under the
+  // title row, so add it back before asking.
+  const [titleFolded, setTitleFolded] = useState(false)
+  const unfoldedH = stageSize ? stageSize.h - (titleFolded ? SCAN_TITLE_PX : 0) : 0
+  const foldTitle =
+    step === 'scan' && showCamera && !!stageSize && (cameraSlotHeight(stageSize.w, unfoldedH) ?? Infinity) < stageSize.w
+  useEffect(() => setTitleFolded(foldTitle), [foldTitle])
+  const cameraSlotH = step === 'scan' && !binExpanded && showCamera && stageSize ? cameraSlotHeight(stageSize.w, stageSize.h) : null
+
+  const helpButton = (
+    <button
+      type="button"
+      onClick={() => setHelpOpen(true)}
+      aria-label="How scanning works"
+      className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full text-icon-default hover:bg-surface-tertiary hover:text-icon-hover"
+    >
+      <HelpIcon size={18} />
+    </button>
+  )
 
   return (
     // Fixed against AppShell's own published offsets — see the file header
@@ -2070,19 +2238,14 @@ export function Scan() {
       style={{ top: 'var(--app-header-h, 64px)', left: 'var(--app-sidebar-w, 0px)' }}
     >
       {/* ── minimal title bar: icon + name + help ── */}
-      <div className="flex h-[46px] shrink-0 items-center gap-[8px] border-b border-divider-subtle bg-surface-secondary px-[14px]">
-        <Icon name="camera" size={18} className="text-action-primary" />
-        <span className="text-[14px] font-bold text-text-primary">Scan</span>
-        <div className="flex-1" />
-        <button
-          type="button"
-          onClick={() => setHelpOpen(true)}
-          aria-label="How scanning works"
-          className="flex h-[30px] w-[30px] items-center justify-center rounded-full text-icon-default hover:bg-surface-tertiary hover:text-icon-hover"
-        >
-          <HelpIcon size={18} />
-        </button>
-      </div>
+      {!foldTitle && (
+        <div data-scan-title-bar style={{ height: SCAN_TITLE_PX }} className="flex shrink-0 items-center gap-[8px] border-b border-divider-subtle bg-surface-secondary px-[14px]">
+          <Icon name="camera" size={18} className="text-action-primary" />
+          <span className="text-[14px] font-bold text-text-primary">Scan</span>
+          <div className="flex-1" />
+          {helpButton}
+        </div>
+      )}
 
       <div ref={stageWrapRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {step === 'scan' ? (
@@ -2097,11 +2260,16 @@ export function Scan() {
               // still running behind it. CSS-hiding keeps the element (and
               // the binding) alive across every expand/collapse.
             }
-            <div className={`flex min-h-[180px] flex-[3] flex-col overflow-hidden ${binExpanded ? 'hidden' : ''}`}>
+            <div
+              data-scan-camera-wrap
+              className={`flex flex-col overflow-hidden ${cameraSlotH != null ? '' : 'min-h-[180px] flex-[3]'} ${binExpanded ? 'hidden' : ''}`}
+              style={cameraSlotH != null ? { flex: '0 0 auto', height: cameraSlotH + SCAN_TOOLBAR_PX } : undefined}
+            >
                 {showCamera ? (
                   <>
                     <CameraStage
                       videoRef={videoRef}
+                      cropToReticle={cameraSlotH != null}
                       camState={camState}
                       engineState={engineState}
                       engineError={engineError}
@@ -2141,6 +2309,7 @@ export function Scan() {
                         {engineStatus === 'ready' && !engineState && 'Warming up…'}
                       </span>
                       {showVoice && <VoiceToggle voice={voice} onRequestStart={requestVoice} />}
+                      {foldTitle && helpButton}
                     </div>
                   </>
                 ) : (
@@ -2161,8 +2330,11 @@ export function Scan() {
               className={
                 binExpanded
                   ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
-                  : 'flex min-h-[140px] flex-[2] flex-col overflow-hidden border-t border-divider-subtle'
+                  : cameraSlotH != null
+                    ? 'flex flex-1 basis-0 flex-col overflow-hidden border-t border-divider-subtle'
+                    : 'flex min-h-[140px] flex-[2] flex-col overflow-hidden border-t border-divider-subtle'
               }
+              style={!binExpanded && cameraSlotH != null ? { minHeight: SCAN_LIST_FLOOR_PX } : undefined}
             >
               <VerifyFeed
                 entries={binView}
@@ -2191,6 +2363,7 @@ export function Scan() {
                 onCorrect={(id, match) => correctEntry(id, match)}
                 onRemove={removeEntry}
                 onDiscard={discardEntry}
+                onOpenReject={rejectOpenFamily}
                 onReport={reportEntry}
                 onOpenDetail={openDetail}
                 onPickerOpenChange={notePickerOpen}
@@ -2248,6 +2421,7 @@ export function Scan() {
                 onCorrect={(id, match) => correctEntry(id, match)}
                 onRemove={removeEntry}
                 onDiscard={discardEntry}
+                onOpenReject={rejectOpenFamily}
                 onReport={reportEntry}
                 onOpenDetail={openDetail}
                 onPickerOpenChange={notePickerOpen}
@@ -2275,7 +2449,15 @@ export function Scan() {
             )}
 
             <VoiceVerifyWarning voice={voice} />
-            <PrimaryActionBar label={`Add ${commitCount} card${commitCount === 1 ? '' : 's'}`} icon="plus" count={commitCount} busy={committing} disabled={voice.verifyWarnings.length > 0} onClick={handleCommit} />
+            <PrimaryActionBar
+              label={pickCount > 0 ? `Pick printings for ${pickCount} card${pickCount === 1 ? '' : 's'}` : `Add ${commitCount} card${commitCount === 1 ? '' : 's'}`}
+              icon={pickCount > 0 ? 'check' : 'plus'}
+              count={Math.max(commitCount, pickCount)}
+              busy={committing}
+              disabled={voice.verifyWarnings.length > 0}
+              softDisabled={pickCount > 0}
+              onClick={handleCommit}
+            />
           </>
         )}
 

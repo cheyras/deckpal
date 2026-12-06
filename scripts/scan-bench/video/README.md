@@ -30,6 +30,49 @@ runs the whole video, and nobody has looked at what a capture outside the
 labelled stretch shows. A capture taken while two cards are on screen at once,
 so that both appearances' own windows hold it, is right if it names either card.
 
+## Missed flips (`missed_flips.py`, `missed_resim.ts`)
+
+The replay runs the same missed-flip watch Scan.tsx runs
+(`apps/web/src/scan/ui/missedFlip.ts`, observe-only: captures are unchanged).
+Each `frames.jsonl` row where it fired carries `miss` (the `episode-miss`
+record: `lockTicks`, `gates`, `departTicks`, `runMs`, `msSincePrevCapture`)
+and `notice: 1` where the screen would say "Missed one — hold it a moment".
+
+```bash
+python scripts/scan-bench/video/missed_flips.py --run runs/<name> [--set seven|flip] [--show]
+# other thresholds, without replaying the video:
+node --import tsx scripts/scan-bench/video/missed_resim.ts --run runs/<name> --label <l> --tuning '{"noticeMinLockTicks":3}'
+python scripts/scan-bench/video/missed_flips.py --run runs/<name> --misses <l>
+```
+
+Against the ground truth it counts records and notices that fall on an
+appearance that was never captured (true) or not (false; a false notice is
+split into one inside a taken card's appearance and one over no card), the
+false notices per 60 s of appearance time, and how many uncaptured appearances
+that locked got a record, with the reason for the rest (all lock ticks
+WATCHING, fewer than 3 uncovered ticks, or judged the last card leaving).
+
+## The strip re-read on real consecutive frames (`--rereads`, `strip_vote.ts`)
+
+`replay.ts --rereads N` also writes, after each fire, up to N more crops of the
+same card: every later tick, within 4 s, on which the presentation episode is
+still WATCHING and the engine still locks the fired track (`rereads/<fire>/`,
+`rereads.jsonl` with each frame's time since the shutter and the engine's focus
+measure). `strip_vote.ts` reads the capture as the device does, reads each
+frame strip-only as the device re-reads it, runs the device's frame plan
+(`scan/ui/stripReread.ts` `pickRereadFrames`) and vote (`ocr/stripVote.ts`), and
+scores the number pair and set code against the ground truth, before and after:
+
+```bash
+node --import tsx scripts/scan-bench/video/replay.ts <ids> --rereads 16 --out ~/deckpal-data/video-bench/strip-vote
+node --import tsx scripts/scan-bench/video/strip_vote.ts --run strip-vote [--plans K:gapMs:windowMs[:minSharpness],...] [--show]
+```
+
+Pack-opening footage is 480-810 px across the engine square, and many videos
+burn a caption over the bottom of the card, so the strip is rarely legible: the
+run says more about whether later frames exist (and whether the vote stays
+silent on junk) than about how often it finds a key.
+
 ## Running
 
 ```bash

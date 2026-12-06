@@ -316,6 +316,41 @@ export function corroborateByPicture(
   return inList[0]!;
 }
 
+/**
+ * THE VECTOR ABOUT A PICTURE (OR A TYPE), NOT A PRINTING (2026-12-05, WI-7a).
+ *
+ * `vectorVerdict` measures its margin against the runner-up, and for a card
+ * with a same-picture twin the runner-up IS the twin, 0.001-0.005 away: the
+ * vector could never be "decisive" about a modern basic energy, even when all
+ * five of its matches were Lightning Energy. This is the family-level twin of
+ * that verdict, with the same thresholds and no new number:
+ *
+ *   showable   top-1 >= simFloor.
+ *   decisive   top-1 >= simMin AND the best match OUTSIDE `group` is at least
+ *              marginMin below the top-1 (or, among two or more matches, there
+ *              is none outside it). The margin `corroborateByPicture` already
+ *              uses, lifted out.
+ *
+ * The top-1 must itself be in `group`; a group the vector's own first choice
+ * is not in says nothing about that group.
+ */
+export function groupVerdict(
+  vectorMatches: readonly VectorMatch[],
+  group: readonly string[],
+  modelId: string,
+): { showable: boolean; decisive: boolean } {
+  const t = THRESHOLDS[modelId];
+  const top = vectorMatches[0];
+  if (!t || !top) return { showable: false, decisive: false };
+  const inGroup = new Set(group);
+  if (!inGroup.has(top.cardId)) return { showable: false, decisive: false };
+  const showable = top.similarity >= t.simFloor;
+  if (top.similarity < t.simMin) return { showable, decisive: false };
+  const rival = vectorMatches.find((m) => !inGroup.has(m.cardId));
+  if (!rival) return { showable, decisive: vectorMatches.length >= 2 };
+  return { showable, decisive: top.similarity - rival.similarity >= t.marginMin };
+}
+
 /** The vector's candidates as `identityConfidence` wants them — the same
  *  shape, so the endpoint and the ladder cannot drift about what a candidate
  *  is. */

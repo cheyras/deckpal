@@ -47,6 +47,7 @@ export function makePort(): CatalogPort & { all: CatalogCard[]; official: Map<st
       setName: set.name,
       seriesId: set.seriesId ?? '',
       rarity: c.rarity,
+      releasedOn: set.releasedOn ?? null,
     }
   })
   const byId = new Map(all.map((c) => [c.cardId, c]))
@@ -67,6 +68,9 @@ export function makePort(): CatalogPort & { all: CatalogCard[]; official: Map<st
     },
     async byNumber(numeric) {
       return (byNum.get(numeric) ?? []).slice().sort(sortId).slice(0, LIMIT)
+    },
+    async bySet(setId) {
+      return all.filter((c) => c.setId === setId).sort((a, b) => (a.numberNumeric ?? 1e9) - (b.numberNumeric ?? 1e9) || sortId(a, b)).slice(0, 31)
     },
     async byIds(ids) {
       return ids.map((id) => byId.get(id)).filter((c): c is CatalogCard => !!c)

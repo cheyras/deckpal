@@ -22,6 +22,7 @@ export function PrimaryActionBar({
   count,
   busy,
   disabled,
+  softDisabled,
   onClick,
 }: {
   label: string
@@ -30,6 +31,9 @@ export function PrimaryActionBar({
   count: number
   busy?: boolean
   disabled?: boolean
+  /** Looks disabled (`aria-disabled`) but still takes the tap: "Pick printings
+   *  for N cards" takes the reader to the first row instead of committing. */
+  softDisabled?: boolean
   onClick: () => void
 }) {
   const barRef = useRef<HTMLDivElement>(null)
@@ -58,8 +62,10 @@ export function PrimaryActionBar({
       <button
         type="button"
         disabled={busy || disabled}
+        aria-disabled={softDisabled || undefined}
+        data-soft-disabled={softDisabled ? '1' : undefined}
         onClick={onClick}
-        className={`flex h-[44px] w-full items-center justify-center gap-[8px] rounded-full text-[15px] font-bold ${disabled ? 'bg-surface-tertiary text-text-muted' : 'bg-action-primary text-action-primary-text hover:bg-action-primary-hover disabled:opacity-60'}`}
+        className={`flex h-[44px] w-full items-center justify-center gap-[8px] rounded-full text-[15px] font-bold ${disabled || softDisabled ? 'bg-surface-tertiary text-text-muted' : 'bg-action-primary text-action-primary-text hover:bg-action-primary-hover disabled:opacity-60'}`}
       >
         {busy ? (
           <>
