@@ -167,13 +167,26 @@ that at 1280×800 too, with the launcher against the last row.
 
 `tests/browser/scanLayout.mts` (suite `scan-layout-proof`) mounts the real
 /scan route under a memory router (`scanLayoutFixture.tsx`, no account, every
-API call a 401) with Chromium's fake camera at 390×844, 428×926, 428×781 and
-390×664 (the last two are real Safari heights) and 1280×800. On the phones it
-asserts the camera square spans the screen (no side bars), at least one full
-list row fits under it, and the longest status lines are not clipped. On
-desktop it asserts the old flex split. The engine's model assets do not load
-under this server; only the layout is measured
-(decision 2026-12-05 "Scanner camera fills the phone's width").
+API call a 401) under a copy of AppShell's header (safe-area padding, bar,
+border) with Deck-E's launcher and `?seed=N` rows in the list. Chromium's fake
+camera plays a generated portrait 1080×1920 and then a landscape 1920×1080
+stream, with the reticle drawn into the frame. Sizes are iPhone Safari's
+visible viewports (428×781/833/845, 390×664/700), the full 428×926 and 390×844,
+the same two with 47/34 px safe-area insets (Home Screen app; CDP
+`Emulation.setSafeAreaInsetsOverride`), and 1280×800. On the phones it asserts
+the camera starts below the header, the whole reticle (placed from the
+stream's real size as QuadOverlay places it) is inside the box and below the
+header, the Verify bar is inside `visualViewport` and tappable with the
+launcher clear of it, the two-row list floor holds, the box is as wide as the
+reticle allows, the box does not change when the first row lands, and the
+longest status lines are not clipped. On desktop it asserts the old flex
+split. The engine's model assets do not load under this server; only the
+layout is measured (decisions 2026-12-05 "Scanner camera fills the phone's
+width" and 2026-12-06 "Scan screen starts under the whole header").
+A last pass at 390×550 with 47/34 insets and at 844×390 and 926×428 sideways (12 rows each)
+asserts the Verify bar stays inside `visualViewport` and tappable when the
+column is too short for the portrait slot.
+`SCAN_LAYOUT_BEFORE=1` measures and screenshots without asserting.
 
 ## Scanner picker search
 
