@@ -17,12 +17,12 @@
     "test:variants": "node --import tsx --test src/__tests__/*.test.ts"
   },
   "dependencies": {
-    "zod": "^4.6",
     "@deckpal/db": "workspace:*",
-    "@deckpal/sim": "workspace:*"
+    "@deckpal/sim": "workspace:*",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.2",
+    "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
