@@ -194,6 +194,7 @@ function Stage() {
           onConfirm={(id) => setFeed((f) => f.map((e) => (e.id === id ? { ...e, verified: true } : e)))}
           onCorrect={noop}
           onSkip={noop}
+          onRemove={noop}
           onOpenDetail={noop}
         />
       )}

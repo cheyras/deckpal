@@ -47,17 +47,17 @@ export function HelpModal({ onClose, voice = false }: { onClose: () => void; voi
         <section className="flex flex-col gap-[6px]">
           <h3 className="text-[13px] font-bold uppercase tracking-wide text-text-muted">2. Verify</h3>
           <p>
-            When you're done, tap <b className="text-text-primary">Verify</b>. The camera stops completely and the
-            list takes over the screen so you can review everything before it touches your collection — quantities,
-            printings, anything worth a second look.
+            When you're done, tap <b className="text-text-primary">Verify</b>. The camera stops completely and your
+            cards come up one at a time, in the order you scanned them: your photo beside the card it matched, with
+            the printed number magnified on both so you can see they're the same card.
           </p>
           <p>
-            Prefer going one card at a time? Switch to{' '}
-            <b className="text-text-primary">swipe review</b>: swipe right (or press{' '}
+            Swipe right (or press{' '}
             <kbd className="rounded bg-surface-tertiary px-[5px] py-[1px] font-mono text-[12px]">→</kbd>) to confirm a
             card, or left (<kbd className="rounded bg-surface-tertiary px-[5px] py-[1px] font-mono text-[12px]">←</kbd>
-            ) if it's wrong — that opens the same correction picker rather than just deleting it. Each card shows what
-            you already own of that printing and what it'll become once you commit.
+            ) to change it — that opens the same picker the list uses, with search. You can also pick the printing,
+            change how many, or remove the card right there. Prefer the whole batch at once? Switch to the{' '}
+            <b className="text-text-primary">list</b>.
           </p>
         </section>
 

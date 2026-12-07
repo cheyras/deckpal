@@ -38,6 +38,7 @@ import {
   resolveWithOcr,
 } from '../scan/ui/ocrNarrow'
 import { resolveVoted } from '../scan/ui/stripOverride'
+import { rowRead } from '../scan/ui/compare'
 import { createStripRereads } from '../scan/ui/stripReread'
 import {
   identityOutcome,
@@ -211,7 +212,8 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
   // ── two-step flow + review chrome ────────────────────────────────────────
   const [step, setStep] = useState<Step>('scan')
   const [binExpanded, setBinExpanded] = useState(false)
-  const [reviewMode, setReviewMode] = useState<ReviewMode>('list')
+  // Swipe is the default verify view (2026-12-06): capture and match side by side.
+  const [reviewMode, setReviewMode] = useState<ReviewMode>('swipe')
   const [helpOpen, setHelpOpen] = useState(false)
   // This route IS the screen: the document behind it must not scroll, or a
   // swipe that leaves the list scrolls it invisibly and iOS keeps the next
@@ -891,6 +893,8 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
         // this capture (`recordRowOutcome`). A named row is not asking anything
         // and carries none of it.
         identity: identity ? null : st,
+        // What OCR read, kept on named rows too: swipe review's number callout.
+        read: rowRead(st.read),
         repeatOf,
       }
       rowNameRef.current.set(rowId, identity?.name ?? open?.label ?? null)
@@ -1510,7 +1514,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
             // down. The reader is looking at this row's candidates right now,
             // and a round trip that finally came back does not get to change
             // the card under their finger. Same principle `narrowedIdentity`
-            // already enforces with `verified`.
+            // already enforces with `verified` and a reader-picked name (`feed.acceptsLateCorrection`).
             if (pickerRowRef.current === row.id) return prev
             const identity = narrowedIdentity(row, outcome.resolved)
             if (!identity) return prev
@@ -2052,10 +2056,10 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
    * exactly what a confident capture of that card would have: one row, both
    * quantities, one printing to pick.
    *
-   * `markVerified` is true only when the correction came out of swipe-review
-   * (an explicit resolution the reader just made there) — the list view's own
-   * pickers leave it false, matching `FeedEntry.verified`'s contract: "verified"
-   * means confirmed BY SWIPE, not merely edited.
+   * `markVerified` stays false from both views since 2026-12-06: a change in
+   * swipe review keeps the card in front for its printing and its own confirm,
+   * matching `FeedEntry.verified`'s contract: "verified" means confirmed BY
+   * SWIPE, not merely edited.
    */
   const correctEntry = useCallback(
     (id: string, match: ScanMatch, markVerified = false) => {
@@ -2229,7 +2233,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
 
   const goToVerify = useCallback(() => {
     voice.settlePending()
-    setReviewMode('list')
+    setReviewMode('swipe')
     setStep('verify')
   }, [voice])
   const backToScan = useCallback(() => {
@@ -2473,7 +2477,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
 
             {reviewMode === 'list' ? (
               <VerifyFeed
-                entries={view}
+                entries={feed}
                 sort={feedSort}
                 onSortChange={changeSort}
                 // No Add bar under the list when nothing in it can commit yet.
@@ -2498,17 +2502,23 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
               />
             ) : (
               <SwipeReview
-                // The reader's order, here too — swipe review works `queue[0]`
-                // forward, so the order it is handed IS the order it asks about,
-                // and it must be the one the list beside it is showing.
-                entries={view}
+                // Every card, walked in scan order (compare.ts swipeQueue). A
+                // change keeps the card in front: its printing is still to pick.
+                entries={feed}
                 owned={ownedRunning}
                 onQuantityChange={changeQuantity}
                 onVariantChange={changeVariant}
                 onConfirm={confirmEntry}
-                onCorrect={(id, match) => correctEntry(id, match, true)}
+                onCorrect={(id, match) => correctEntry(id, match)}
                 onSkip={() => {}}
+                onRemove={removeEntry}
+                onDiscard={discardEntry}
+                onOpenReject={rejectOpenFamily}
+                onRetryPrintings={retryPrintings}
+                onPickerOpenChange={notePickerOpen}
                 onOpenDetail={openDetail}
+                scrollToId={scrollTo.id}
+                scrollSignal={scrollTo.signal}
               />
             )}
 

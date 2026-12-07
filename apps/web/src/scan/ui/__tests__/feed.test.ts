@@ -32,7 +32,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import type { ScanMatch } from '../../../lib/api'
-import { addArrival, feedTotals, foldCommitLines, isUnresolved, repeatedLabel, resolveRow, restoreRow, runningOwned, takeRow } from '../feed'
+import { acceptsLateCorrection, addArrival, feedTotals, foldCommitLines, isUnresolved, repeatedLabel, resolveRow, restoreRow, runningOwned, takeRow } from '../feed'
 import { initialIdentity, reduceIdentity } from '../identity'
 import type { FeedEntry } from '../types'
 
@@ -484,5 +484,48 @@ describe('feed — an open family row counts once, as a printing to pick', () =>
   })
   it('unresolvedCount skips open rows', () => {
     assert.equal(unresolvedCount([openRow, unknownRow, { cardId: 'mee-004' }]), 1)
+  })
+})
+
+// ── A LATE ANSWER DOES NOT OVERRULE THE READER'S PICK ──────────────────────
+//
+// PR #446 review: swipe's Change names the row without marking it verified
+// (Confirm is its own step). The hash named A, the reader picked B, and the
+// ladder's confident C came back afterwards. The late correction path
+// (`Scan.tsx` through `ocrNarrow.narrowedIdentity`) asks this rule first.
+describe('acceptsLateCorrection', () => {
+  /** What Scan.tsx's late path does with a confident ladder answer. */
+  const lateLadder = (feed: FeedEntry[], rowId: string, top: ScanMatch): FeedEntry[] => {
+    const row = feed.find((e) => e.id === rowId)!
+    if (!acceptsLateCorrection(row) || row.cardId === top.cardId) return feed
+    return resolveRow(feed, rowId, top, false, { namedBy: 'ladder', resolvedBy: 'corroborated' })
+  }
+
+  it('an untouched hash-named row still takes the correction', () => {
+    const feed = [{ ...entry({ id: 'cap-1', cardId: 'sv10-001' }), namedBy: 'phash' as const }]
+    const next = lateLadder(feed, 'cap-1', match('sv10-003', 'C'))
+    assert.equal(next[0]!.cardId, 'sv10-003')
+  })
+
+  it('pick B over A, then a late confident C: B stays, and so does its printing', () => {
+    let feed: FeedEntry[] = [{ ...entry({ id: 'cap-1', cardId: 'sv10-001' }), namedBy: 'phash' as const }]
+    // The reader's pick (swipe Change): unverified, namedBy 'reader'.
+    feed = resolveRow(feed, 'cap-1', match('sv10-002', 'B'))
+    assert.equal(feed[0]!.verified, false, 'Change alone does not confirm')
+    assert.equal(feed[0]!.namedBy, 'reader')
+    // ...and then picks the printing.
+    feed = feed.map((e) => (e.id === 'cap-1' ? { ...e, variantId: 22, printingPicked: true } : e))
+
+    const next = lateLadder(feed, 'cap-1', match('sv10-003', 'C'))
+    assert.equal(next[0]!.cardId, 'sv10-002')
+    assert.equal(next[0]!.name, 'B')
+    assert.equal(next[0]!.printingPicked, true)
+    assert.equal(next[0]!.variantId, 22)
+  })
+
+  it('verified rows and rows with a changed quantity stay protected', () => {
+    assert.equal(acceptsLateCorrection({ verified: true, namedBy: 'phash', quantity: 1 }), false)
+    assert.equal(acceptsLateCorrection({ verified: false, namedBy: 'ladder', quantity: 2 }), false)
+    assert.equal(acceptsLateCorrection({ verified: false, namedBy: 'ladder', quantity: 1 }), true)
   })
 })

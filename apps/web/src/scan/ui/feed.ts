@@ -323,6 +323,26 @@ export function resolveRow(
   )
 }
 
+/**
+ * May a late machine answer (the ladder's resolve, landing after the row was
+ * named) still rename this row? Only while no human has touched it:
+ *
+ *   * `verified` — confirmed in swipe;
+ *   * `namedBy === 'reader'` — the reader picked this card, confirmed or not.
+ *     Swipe's Change no longer marks the row verified (Confirm is its own
+ *     step), so without this a confident answer that came back late could
+ *     replace the card the reader just chose and clear its printing;
+ *   * `quantity !== 1` — merged, or the stepper was used.
+ *
+ * The one rule `ocrNarrow.narrowedIdentity` applies; here so plain node can
+ * test it.
+ */
+export function acceptsLateCorrection(entry: Pick<FeedEntry, 'verified' | 'namedBy' | 'quantity'>): boolean {
+  if (entry.verified) return false
+  if (entry.namedBy === 'reader') return false
+  return entry.quantity === 1
+}
+
 // ── THE GATE IN FRONT OF THE BATCH COMMIT ───────────────────────────────────
 //
 // 2026-09-05 ruling: "batch commit reminds [about unresolved ones]". Still true,

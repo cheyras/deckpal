@@ -81,6 +81,7 @@
 import { ApiError, api, type ScanMatch, type ScanResolveResponse, type ScanVectorMatch } from '../../lib/api'
 import type { OcrRead, StripFields } from '../ocr'
 import { deadlineSignal } from './deadline'
+import { acceptsLateCorrection } from './feed'
 import { resolvedIdentity } from './identity'
 import { toResolveBody } from './resolveFields'
 import type { FeedEntry } from './types'
@@ -285,8 +286,8 @@ export function narrowedIdentity(
 ): Pick<FeedEntry, 'id' | 'cardId' | 'matched' | 'name' | 'setName' | 'number' | 'rarity' | 'images'> | null {
   const top = resolvedIdentity(resolved)
   if (!top) return null
-  if (entry.verified) return null // a human already said yes
-  if (entry.quantity !== 1) return null // merged, or the stepper was used
+  // A human already said yes, picked this card, merged it or used the stepper.
+  if (!acceptsLateCorrection(entry)) return null
   if (entry.cardId === top.cardId) return null // already there; nothing to do
   return {
     id: top.cardId,

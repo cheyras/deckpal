@@ -65,6 +65,7 @@ export type IconName =
   | 'arrow-right'
   | 'pause'
   | 'play'
+  | 'rotate'
 
 const PATHS: Record<IconName, React.ReactNode> = {
   cards: (
@@ -352,6 +353,7 @@ const PATHS: Record<IconName, React.ReactNode> = {
   'arrow-right': <path d="M4 12h16M14 6l6 6-6 6" />,
   pause: <path d="M9 5v14M15 5v14" />,
   play: <path d="M7 5l12 7-12 7z" />,
+  rotate: <><path d="M20 12a8 8 0 11-2.34-5.66" /><path d="M20 4v4h-4" /></>,
 }
 
 export function Icon({

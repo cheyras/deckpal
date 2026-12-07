@@ -163,6 +163,27 @@ so `change` fires only on a real change) clears "pick a printing". It checks
 that at 1280×800 too, with the launcher against the last row.
 `SCAN_LIST_BEFORE=1` measures without asserting, for a before/after.
 
+## Scanner verify: swipe review
+
+`tests/browser/scanVerifySwipe.mts` (suite `scan-verify-swipe-proof`) mounts the
+real /scan route (`scanVerifySwipeFixture.tsx`) with four rows already scanned,
+each carrying card-like test art (`scanVerifySwipeArt.ts`: the collector number
+printed where its era prints it; the capture warped with the 5 % capture
+margin, tilted and soft). It opens Verify at 428×781, 428×845, 390×664 and
+390×844 (touch, DPR 2) and asserts that it opens on swipe and walks the cards in
+scan order; that the capture and the catalog image sit side by side, whole and
+apart, each with its number callout inside it, loaded, captioned with exactly
+what OCR read (nothing on a row with no read); that each callout is a real
+enlargement (at least 1.8x) in the bottom corner, no taller than 30 % of its
+image; that the card leaves no band of more than 56 px above it (on a tall
+phone the spare height holds the two numbers enlarged again); that a capture
+with no read, stored sideways, offers the quarter-turn and turns; that every control is above the
+Add bar and takes a tap; and that confirm, change (alternates and catalogue
+search), printing (an unpicked one does not confirm), quantity and remove all
+work from swipe, with the Add bar and the list agreeing afterwards. Screenshots
+of every state go to `$VERIFY_SWIPE_SHOTS`, else `scan-verify-swipe/` in the
+artifact directory.
+
 ## Scanner layout
 
 `tests/browser/scanLayout.mts` (suite `scan-layout-proof`) mounts the real

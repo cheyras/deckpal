@@ -47,8 +47,9 @@ Postgres for self-hosters.
   one capture flow: point the camera at cards and keep going, so a whole
   booster pack goes in without stopping between cards. Captures are matched
   against the stored card art (a perceptual-hash index, plus a pgvector
-  embedding index where `SCAN_EMBED_MATCH` is on), then you review them as a
-  list or card by card with swipes and save them in one write. The scanner
+  embedding index where `SCAN_EMBED_MATCH` is on), then you review them card
+  by card with swipes (your capture beside the matched card, the printed
+  number magnified on both) or as a list, and save them in one write. The scanner
   matches artwork, so it names the card and you say which printing -- a card
   and its reverse holo are the same picture. An opt-in beta lets you say it out
   loud while you scan ("that one's a reverse holo", "two of those", "remove
