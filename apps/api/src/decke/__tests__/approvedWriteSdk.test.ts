@@ -8,8 +8,9 @@
  * This pins what that buys on the server: the model's prompt pairs the write's
  * tool call with its result, the SDK raises no MissingToolResultsError, and
  * the handler ran exactly once. The counter-case — the answer left in the
- * wire — is kept too, because it is what the browser used to send: the SDK
- * passes it without complaint and the provider gets a call with no result.
+ * wire — is kept too, because it is what the browser used to send: older ai@7
+ * passed it and the provider got a call with no result; since 7.0.138 the SDK
+ * refuses it with MissingToolResultsError. It never re-runs the write.
  *
  * Modelled on `deepThinkSdk.test.ts`; the fake API is `writeIdempotency`'s.
  */
@@ -199,14 +200,20 @@ test('a held write, settled by the browser, reaches the next leg paired with its
     assert.equal(api.writes(), 1, 'the write ran again')
 
     // The counter-case: the same leg with the approval answer left in place,
-    // which is what the browser sent before. The SDK lets it through, and the
-    // write's call reaches the model with no result.
+    // which is what the browser sent before. Up to ai 7.0.137 the SDK let it
+    // through (approved ids were exempt from its missing-result check) and the
+    // write's call reached the model with no result. Since 7.0.138 (`7d0458b`,
+    // "reject approved tool calls without results before sending later context
+    // to providers") the SDK refuses it with MissingToolResultsError before the
+    // model is called. Either way the unsettled wire cannot carry a later leg,
+    // which is why the browser settles it; and either way the write is not
+    // run again.
     const unsettled: Message[] = [approvalLeg[0]!, approvalLeg[1]!, laterLeg[2]!]
     const stale = await leg(unsettled)
-    const stalePrompt = stale.prompts[0]
-    assert.ok(stalePrompt, 'premise: the SDK refused the unsettled wire outright')
-    assert.ok(callIds(stalePrompt).includes('log-1'))
-    assert.ok(!resultIds(stalePrompt).includes('log-1'), 'premise: the unsettled wire already paired the write')
+    assert.equal(stale.prompts.length, 0, 'premise: the SDK sent the unsettled wire to the model')
+    assert.equal(stale.errors.length, 1)
+    assert.match(String((stale.errors[0] as Error)?.name), /MissingToolResultsError/)
+    assert.match(String((stale.errors[0] as Error)?.message), /log-1/)
     assert.equal(api.writes(), 1, 'an answer left in an earlier message ran the write again')
   } finally {
     api.restore()
