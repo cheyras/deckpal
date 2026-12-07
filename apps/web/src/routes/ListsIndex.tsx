@@ -6,6 +6,7 @@ import { Button, Content, EmptyState, Spinner, ErrorState, ProgressBar } from '.
 import { ListFormModal } from '../components/ListModals'
 import { RecycleBin } from '../components/RecycleBin'
 import { Icon } from '../components/Icon'
+import { ArtFill } from '../components/CardImage'
 import { fmtUsd } from '../lib/format'
 import { LIST_SEARCH_DEFAULTS } from './listSearch'
 import { useLateEntrance } from '../lib/lateEntrance'
@@ -27,13 +28,22 @@ const KIND_META: Record<ListKind, { label: string }> = {
  * summarised by the +N chip rather than shrunk into confetti (the server
  * sends at most 8 — distinct cards, cover pick first).
  */
+/**
+ * The mosaic cell's rendered width, for the srcset. The cover spans the tile,
+ * which is the full content column on a phone (minus its 16 px gutters) and at
+ * most ~300 px in the desktop grid. Accurate so a 4-across cell takes `mini`.
+ */
+function mosaicSizes(cols: number): string {
+  return `(min-width: 640px) ${Math.round(300 / cols)}px, calc((100vw - 32px) / ${cols})`
+}
+
 function CoverMosaic({ list }: { list: ListSummary }) {
   const tiles = list.coverImages ?? []
   if (tiles.length === 0) {
     return <Icon name="lists" size={40} className="text-icon-muted" />
   }
   if (tiles.length === 1) {
-    return <img src={tiles[0]!.low} alt="" className="h-full w-full object-cover" style={{ objectPosition: 'center 22%' }} />
+    return <ArtFill low={tiles[0]!.low} sizes={mosaicSizes(1)} objectPosition="center 22%" />
   }
   const [cols, rows] =
     tiles.length >= 8 ? [4, 2] : tiles.length >= 6 ? [3, 2] : tiles.length >= 4 ? [2, 2] : tiles.length === 3 ? [3, 1] : [2, 1]
@@ -46,7 +56,10 @@ function CoverMosaic({ list }: { list: ListSummary }) {
         style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${rows}, 1fr)` }}
       >
         {shown.map((img, i) => (
-          <img key={i} src={img.low} alt="" className="h-full w-full object-cover" style={{ objectPosition: 'center 25%' }} />
+          // Each cell is its own clipping box for the blur-up underneath.
+          <div key={i} className="relative overflow-hidden">
+            <ArtFill low={img.low} sizes={mosaicSizes(cols)} objectPosition="center 25%" />
+          </div>
         ))}
       </div>
       {more > 0 && (
@@ -143,7 +156,11 @@ export function ListsIndex() {
         <div>
           <h1 className="text-[32px] font-bold leading-[40px] text-text-primary">My Lists</h1>
           {/* No count until there is one to give: "0 lists" over a load error is a claim. */}
-          {data && <p className="text-[14px] text-text-muted">{lists.length} list{lists.length === 1 ? '' : 's'}</p>}
+          {/* The line's box is there from the first frame, so the count landing
+              does not grow the header and nudge "New List" down (CLS). */}
+          <p className="min-h-[20px] text-[14px] leading-[20px] text-text-muted">
+            {data ? `${lists.length} list${lists.length === 1 ? '' : 's'}` : null}
+          </p>
         </div>
         <button
           onClick={() => {
@@ -191,7 +208,11 @@ export function ListsIndex() {
 
       {/* Deleting a list is reversible now (migration 038) — this is where the
           undo lives, and the only place "delete forever" can be reached. */}
-      <RecycleBin
+      {/* Not until the lists have answered: the bin's own (smaller) request
+          wins the race, so it used to draw under the spinner and then get
+          shoved a screen down when the grid arrived — the page's whole
+          0.24–0.29 layout-shift score. */}
+      {!isLoading && <RecycleBin
         kind="list"
         load={async (signal) =>
           (await api.deletedLists(signal)).lists.map((l) => ({
@@ -203,7 +224,7 @@ export function ListsIndex() {
         restore={api.restoreList}
         purge={api.purgeList}
         invalidate={['lists']}
-      />
+      />}
 
       {showCreate && (
         <ListFormModal

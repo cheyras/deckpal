@@ -475,6 +475,24 @@ is fetched `crossorigin="anonymous"`, which the bucket allows, so the service
 worker caches CORS-readable responses rather than opaque ones the browser pads
 against the origin's storage quota (`apps/web/src/sw.ts`, cache `deckpal-img-v2`).
 
+**Two derived tiers are made on request and never stored.** Since 2026-12-06
+(decision "Loading pass: derived micro/mini card tiers, blur-up, batched deck
+index") the image function also answers
+`/deckpal/images/en/<serie>/<set>/<localId>/micro.webp` (24 px wide, about
+300 B) and `…/mini.webp` (150 px, about 6 KB). `parseDerivedCardPath()` in
+`packages/storage/src/paths.ts` is the only parser that accepts them
+(`parseImagePath` still refuses both), and `apps/api/src/images/derived.ts`
+reads the stored `low` from the public bucket, resizes it with sharp and returns
+it with a week-long edge cache. It writes nothing: no bucket object, no
+`image_asset` or `image_object` row. If `low` is not stored it answers 404, so
+the client drops the layer rather than showing a placeholder over a placeholder.
+`CardImage` (and `ArtFill`, the same layers for a box the caller sizes) draws
+`micro` scaled and blurred under the real art, then fades the real art in over
+it. It also offers `mini` as a `150w` srcset candidate, so a thumbnail no wider
+than about 50 CSS px on a 3x phone downloads 6 KB rather than `low`. Both tiers
+exist on the cloud only. On self-host `derivedArtUrl()` is null and the
+component renders as before.
+
 **Warming is a first-class step, not a side effect of traffic.**
 `pnpm --filter deckpal-images warm:cloud` (`apps/images/src/cloudWarm.ts`) drives
 the tier's own fill across the whole catalog from the public API, with no

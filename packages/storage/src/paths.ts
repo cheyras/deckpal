@@ -44,6 +44,76 @@ export function isQuality(v: string): v is Quality {
   return (QUALITIES as readonly string[]).includes(v);
 }
 
+// ── Derived tiers: made on request from the stored `low`, never stored ──────────
+/**
+ * Two sizes below `low` (245 px), derived on demand by the cloud image tier from
+ * the stored `low` object and cached by the CDN. Nothing is written: there is no
+ * object, no manifest row and no backfill, so B1 has nothing to say about them.
+ *
+ *   micro — 24 px wide, about 0.3 KB. The blur-up placeholder every card image
+ *           paints first (CardImage): heavily blurred and scaled up, it is in
+ *           place long before the real art, then dissolves into it.
+ *   mini  — 150 px wide, about 5 KB. A real thumbnail, offered in CardImage's
+ *           srcset so the browser picks it wherever a card renders that small
+ *           (scanner review rows, Deck-E chat cards, pickers).
+ *
+ * Two, not one, because the jobs want sizes 13x apart: a placeholder has to be
+ * small enough that fifty of them arrive before the first real tile does, and a
+ * 44 px thumbnail on a 3x phone needs ~130 px of real pixels.
+ *
+ * Their addresses sit beside low/high (`…/{localId}/micro.webp`) but are NOT
+ * `Quality` values: `parseImagePath` still refuses them, so nothing that stores,
+ * warms or manifests images can mistake one for a stored asset.
+ */
+export const DERIVED_TIERS = {
+  micro: { width: 24, webpQuality: 40 },
+  mini: { width: 150, webpQuality: 60 },
+} as const;
+export type DerivedTier = keyof typeof DERIVED_TIERS;
+
+export interface ParsedDerivedCard {
+  ref: CardRef;
+  tier: DerivedTier;
+  width: number;
+  webpQuality: number;
+  /** The stored object the tier is made from: the card's `low`. */
+  sourceRelativePath: string;
+}
+
+/**
+ * Parse `{lang}/{serie}/{set}/{localId}/{micro|mini}.webp` (the part after
+ * `/deckpal/images/`), or null for anything else. Same segment rules and the
+ * same decode-then-validate order as `parseImagePath`.
+ */
+export function parseDerivedCardPath(subPath: string): ParsedDerivedCard | null {
+  if (typeof subPath !== 'string' || subPath.includes('?') || subPath.includes('#')) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(subPath);
+  } catch {
+    return null;
+  }
+  if (decoded.includes('\0') || decoded.includes('\\')) return null;
+  const segments = decoded.split('/');
+  if (segments.length !== 5 || segments.some((s) => s.length === 0)) return null;
+  const [lang, serie, set, segment, file] = segments as [string, string, string, string, string];
+  if (lang !== LANG || !safeSegment(serie) || !safeSegment(set) || !safeSegment(segment)) return null;
+  const m = /^(micro|mini)\.webp$/.exec(file);
+  if (!m) return null;
+  const tier = m[1] as DerivedTier;
+  const ref: CardRef = { serie, set, localId: localIdFromImageSegment(segment) };
+  return { ref, tier, ...DERIVED_TIERS[tier], sourceRelativePath: cardRelativePath(ref, 'low') };
+}
+
+/**
+ * The derived tier's address for a card's `low` address
+ * (`/deckpal/images/en/sv/sv03.5/102/low.webp` → `…/102/micro.webp`), or null
+ * when the input is not a card `low` address.
+ */
+export function derivedCardAddress(lowAddress: string, tier: DerivedTier): string | null {
+  return /\/low\.webp$/.test(lowAddress) ? lowAddress.replace(/\/low\.webp$/, `/${tier}.webp`) : null;
+}
+
 // ── Card numbers an image address cannot carry ───────────────────────────────
 /**
  * Two cards are numbered with punctuation: the Unown Collection's `!` and `?` (set `exu`).

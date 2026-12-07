@@ -326,6 +326,52 @@ async function loadRows(deckId: string, userId: string, includeDeleted = false):
   return { rows, types };
 }
 
+// The index's batched twin of DECK_CARD_SELECT: every deck's rows in ONE
+// statement, tagged with their deck. Derived from the single-deck query rather
+// than copied, so the two cannot drift; the asserts make a future edit to the
+// original that breaks the derivation fail at load, not silently.
+const DECK_CARD_SELECT_MANY = (() => {
+  const head = 'SELECT dc.card_id,';
+  const where = 'WHERE dc.deck_id = $1 AND';
+  if (!DECK_CARD_SELECT.includes(head) || !DECK_CARD_SELECT.includes(where)) {
+    throw new Error('DECK_CARD_SELECT changed shape; update DECK_CARD_SELECT_MANY');
+  }
+  return DECK_CARD_SELECT.replace(head, 'SELECT dc.deck_id, dc.card_id,').replace(where, 'WHERE dc.deck_id = ANY($1::uuid[]) AND');
+})();
+
+/**
+ * Rows and Pokémon types for MANY decks in two queries, for the index.
+ *
+ * The index used to call `loadRows` per deck — the card query, the type query
+ * and the owned-print allocation (three to four more queries) — then build a
+ * reprint oracle per deck, all serially on the request's one connection. That
+ * is ~6 round trips per deck: 15 decks measured 3.1 s on production
+ * (2026-12-06), which is the "Loading decks… spins forever" the owner reported.
+ * The index shows none of what the allocation computes (owned counts are a
+ * deck-page concern), so it is skipped here, not batched.
+ */
+async function loadRowsForIndex(deckIds: string[], userId: string, includeDeleted: boolean): Promise<{ byDeck: Map<string, DeckRow[]>; types: Map<number, PokemonType[]> }> {
+  const byDeck = new Map<string, DeckRow[]>(deckIds.map((id) => [id, []]));
+  const types = new Map<number, PokemonType[]>();
+  if (deckIds.length === 0) return { byDeck, types };
+  const rows = await q<DeckRow & { deck_id: string }>(DECK_CARD_SELECT_MANY, [deckIds, userId, includeDeleted]);
+  for (const r of rows) byDeck.get(r.deck_id)?.push(r);
+  const ids = [...new Set(rows.map((r) => Number(r.card_id)))];
+  if (ids.length) {
+    const trows = await q<{ card_id: string; type: string }>(
+      `SELECT card_id, type FROM card_type WHERE card_id = ANY($1) ORDER BY card_id, slot`,
+      [ids],
+    );
+    for (const t of trows) {
+      const id = Number(t.card_id);
+      const arr = types.get(id) ?? [];
+      arr.push(t.type as PokemonType);
+      types.set(id, arr);
+    }
+  }
+  return { byDeck, types };
+}
+
 function toFacts(r: DeckRow, types: PokemonType[]): CardFacts {
   return {
     id: Number(r.card_id),
@@ -537,16 +583,35 @@ decksRouter.get(
       [userId],
     );
     const recordByDeck = new Map(records.map((r) => [r.deck_id, { wins: Number(r.wins), losses: Number(r.losses), ties: Number(r.ties) }]));
-    const decks = [];
-    for (const meta of metas) {
-      const { rows, types } = await loadRows(meta.id, userId, deleted);
-      const { deck, facts } = buildDeckModel(meta, rows, types);
-      const v = await validate(deck, facts);
-      decks.push({
+    const { byDeck, types } = await loadRowsForIndex(metas.map((m) => m.id), userId, deleted);
+    const models = metas.map((meta) => {
+      const rows = byDeck.get(meta.id) ?? [];
+      return { meta, rows, ...buildDeckModel(meta, rows, types) };
+    });
+    // ONE reprint oracle per format (there are four), over every deck's cards in
+    // that format, instead of one per deck. The oracle is a pure function of the
+    // card set and the format's marks, so the union answers each deck exactly as
+    // its own oracle did.
+    const oracles = new Map<FormatCode, ((card: CardFacts) => boolean) | null>();
+    for (const m of models) {
+      const cfg = formatConfig(m.deck.formatCode);
+      if (cfg.pool_strategy === 'all' || oracles.has(m.deck.formatCode)) continue;
+      const facts = new Map<number, CardFacts>();
+      for (const other of models) {
+        if (other.deck.formatCode !== m.deck.formatCode) continue;
+        for (const f of other.facts) facts.set(f.id, f);
+      }
+      oracles.set(m.deck.formatCode, facts.size ? await buildReprintOracle(dbHandle(), [...facts.values()], cfg.legal_marks) : null);
+    }
+    const decks = models.map(({ meta, rows, deck, facts }) => {
+      const oracle = oracles.get(deck.formatCode);
+      // Same branch as `validate()`: no pool limit, or no cards, needs no oracle.
+      const v = validateDeck(deck, oracle && facts.length ? { isInFormatByReprint: oracle } : {});
+      return {
         ...shapeMeta(meta, rows, v.legal),
         record: recordByDeck.get(meta.id) ?? { wins: 0, losses: 0, ties: 0 },
-      });
-    }
+      };
+    });
     userCache(res);
     res.json({ decks });
   }),

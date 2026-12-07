@@ -104,6 +104,11 @@ export function SetLogo({
       key={usingBundled ? 'bundled' : art.step}
       src={effectiveSrc ?? undefined}
       {...(!usingBundled && art.crossOrigin ? { crossOrigin: art.crossOrigin } : {})}
+      // Some stored logos are far heavier than their box (me06's is 447 kB for a
+      // ~200 px header). Low priority keeps one from out-queueing the first
+      // screen of card art on a phone link; async decode keeps it off the frame.
+      fetchPriority="low"
+      decoding="async"
       alt={alt}
       className={`${(plated && platedImgClassName) || imgClassName} object-contain`}
       onError={(e) => {

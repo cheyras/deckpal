@@ -2819,9 +2819,32 @@ export class DeckE {
       this.raf = requestAnimationFrame(tick)
       // Clamp dt so a backgrounded tab cannot hand the integrators a huge step.
       const dt = Math.min(this.clock.getDelta(), 0.1)
+      if (this.dormant()) return
       this.frame(dt)
     }
     this.raf = requestAnimationFrame(tick)
+  }
+
+  /**
+   * Nothing to draw and nothing in motion: scaled to nothing (the state the host
+   * warms him into on every page, `setEntryScale(0)`), with no entrance, flight,
+   * leg or station change pending. A frame then draws a third of a pixel.
+   *
+   * MEASURED, which is why this exists (2026-12-06 perf pass): warmed at idle on
+   * a set page, the loop ran a ~135 ms long task every ~140 ms on a 4x-throttled
+   * phone profile — the main thread fully spent on an invisible character, for as
+   * long as the page stayed open, starving image decode and scroll. Skipping the
+   * frame keeps the rAF alive (a no-op callback), so anything that brings him
+   * back — `playEntry`, a flight, a station — draws on the very next frame.
+   */
+  private dormant(): boolean {
+    return (
+      this.entryNow <= 0.01 &&
+      this.entryTween === null &&
+      this.flightScale === null &&
+      this.legQueue.length === 0 &&
+      !this.stationDirty
+    )
   }
 
   /**

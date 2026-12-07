@@ -74,6 +74,11 @@ omit the host.
   (`setChromeUrl`, 2026-11-27), so non-null means the tier can source it. Clients
   load set imagery from `/deckpal/images/sets/<setId>/{logo,symbol}.webp`, never
   from these URLs.
+  On cloud the same path also answers two derived tiers that are not in any payload:
+  `…/{localId}/micro.webp` (24 px blur placeholder) and `…/{localId}/mini.webp`
+  (150 px). They are made from the stored `low` on request and never stored. They
+  answer `404` when `low` is not stored, never the placeholder, and self-host does
+  not serve them (2026-12-06).
 - **PDF routes.** `GET /decks/:id/pdf`, `GET /lists/:id/pdf`, and
   `GET /sets/:setId/checklist.pdf` stream `application/pdf` with a
   `Content-Disposition: attachment` filename. They are mounted at the `/deckpal/api`

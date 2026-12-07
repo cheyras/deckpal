@@ -38,7 +38,7 @@
  * returns null, and every caller keeps using the proxied path against
  * `apps/images`.
  */
-import { imageSubPathFromUrl, parseImagePath } from '@deckpal/storage/paths'
+import { DERIVED_TIERS, derivedCardAddress, imageSubPathFromUrl, parseImagePath, type DerivedTier } from '@deckpal/storage/paths'
 
 // `import.meta.env?` — optional, so this module can be imported by the plain
 // `node --import tsx --test` suite (which has no Vite env) as well as by the app.
@@ -128,3 +128,21 @@ export function preconnectArtOrigin(): void {
     document.head.appendChild(link)
   }
 }
+
+/**
+ * The derived tiers of a card's art (`micro`, `mini` — see DERIVED_TIERS in
+ * @deckpal/storage paths.ts), addressed through the image tier, which makes them
+ * from the stored `low` and lets the CDN keep the answer.
+ *
+ * Cloud only: the derivation lives in the cloud image function, so on self-host
+ * (no object tier, `DIRECT_ART_BASE` empty) this is null and CardImage renders
+ * exactly as it did before the tiers existed. Null too for anything that is not
+ * a card `low` address.
+ */
+export function derivedArtUrl(low: string | null | undefined, tier: DerivedTier): string | null {
+  if (!DIRECT_ART_BASE || !low) return null
+  return derivedCardAddress(low, tier)
+}
+
+/** `mini`'s width, for a srcset `w` descriptor. Kept beside the address it describes. */
+export const MINI_ART_WIDTH: number = DERIVED_TIERS.mini.width

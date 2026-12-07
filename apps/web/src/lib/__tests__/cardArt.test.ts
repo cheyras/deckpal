@@ -106,3 +106,13 @@ test('anything the tier would not serve → null, never a guessed URL', () => {
   assert.equal(objectUrlFor(BASE, null), null);
   assert.equal(objectUrlFor(BASE, undefined), null);
 });
+
+// The derived tiers (micro blur-up placeholder, mini thumbnail) exist only on the
+// cloud image tier. With no object base — self-host, and this Vite-less test —
+// CardImage must get null and render exactly as it did before they existed.
+test('derived tiers are off without an object tier (self-host)', async () => {
+  const { derivedArtUrl, MINI_ART_WIDTH } = await import('../cardArt.js')
+  assert.equal(derivedArtUrl('/deckpal/images/en/sv/sv03.5/001/low.webp', 'micro'), null)
+  assert.equal(derivedArtUrl('/deckpal/images/en/sv/sv03.5/001/low.webp', 'mini'), null)
+  assert.equal(MINI_ART_WIDTH, 150)
+})

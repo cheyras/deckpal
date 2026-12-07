@@ -299,7 +299,7 @@ export function FeedEntryCard({
         onClick={() => (needsInput || openFamily ? setPopoverOpen(!popoverOpen) : entry.cardId && onOpenDetail(entry.cardId))}
       >
         {entry.matched && entry.images ? (
-          <CardImage low={entry.images.low} high={entry.images.high} alt={entry.name} radius={6} />
+          <CardImage low={entry.images.low} high={entry.images.high} alt={entry.name} radius={6} sizes="60px" />
         ) : (
           <img
             src={entry.capturePreviewUrl}
