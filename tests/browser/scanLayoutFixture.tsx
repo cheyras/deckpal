@@ -17,20 +17,72 @@ import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet
 import '../../apps/web/src/theme.css'
 import { Scan } from '../../apps/web/src/routes/Scan'
 import { DeckeButton } from '../../apps/web/src/character/host/DeckeButton'
-import type { FeedEntry } from '../../apps/web/src/scan/ui/types'
+import { initialIdentity } from '../../apps/web/src/scan/ui/identity'
+import { ScanTray } from '../../apps/web/src/scan/ui/ScanTray'
+import type { TrayItem } from '../../apps/web/src/scan/ui/tray'
+import type { FeedEntry, FeedVariant, StackItem } from '../../apps/web/src/scan/ui/types'
 
+const params = new URLSearchParams(window.location.search)
 // `?seed=N`: N rows already in the list, so the Verify bar is on screen (2026-12-06:
 // the bar was pushed off the bottom and no test had a row to make it appear).
-const seedCount = Number(new URLSearchParams(window.location.search).get('seed') ?? 0)
-const blank = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"><rect width="63" height="88" rx="4" fill="#3a6ea5"/></svg>')}`
-const seedFeed: FeedEntry[] | undefined = seedCount > 0
-  ? Array.from({ length: seedCount }, (_, i) => ({
-      id: `seed-${i}`, cardId: `sv1-${i + 1}`, matched: true, name: `Seed card ${i + 1}`, setName: 'Scarlet & Violet', setId: 'sv1',
-      number: String(i + 1), rarity: 'Common', images: null, capturePreviewUrl: blank, captureBlob: new Blob(), captureId: `seed-${i}`,
-      captureTrackId: null, identity: null, confidence: 1, distance: -1, quantity: 1, variantId: null, variants: [],
-      printingPicked: false, detectingPrinting: false, alternates: [], capturedAt: Date.now(),
-    }) as FeedEntry)
-  : undefined
+// Named, with no printings yet: each must load them (/api/cards/:id).
+const seedCount = Number(params.get('seed') ?? 0)
+// `?tray=mixed`: a tray of twelve in every state the tray draws (owner request
+// 2026-12-06): queued and processing captures, done rows, rows that need the
+// reader or a printing, and a "same card again".
+const mixed = params.get('tray') === 'mixed'
+
+const svg = (body: string) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88" viewBox="0 0 63 88">${body}</svg>`)}`
+/** A capture as the camera takes it: a card on a table, a little dim. */
+const photo = (hue: number) =>
+  svg(`<rect width="63" height="88" fill="hsl(${hue},12%,30%)"/><rect x="5" y="6" width="53" height="76" rx="3" fill="hsl(${hue},45%,55%)"/><rect x="10" y="14" width="43" height="30" fill="hsl(${hue},30%,75%)"/><rect x="10" y="50" width="43" height="4" fill="#0004"/><rect x="10" y="58" width="30" height="4" fill="#0004"/>`)
+/** A card's catalog art: clean, bright, framed. */
+const art = (hue: number, name: string) =>
+  svg(`<rect width="63" height="88" rx="3" fill="hsl(${hue},70%,52%)"/><rect x="4" y="12" width="55" height="36" fill="hsl(${hue},80%,82%)"/><text x="5" y="9" font-size="6" font-family="sans-serif" font-weight="700" fill="#fff">${name}</text><rect x="4" y="54" width="55" height="28" fill="#fff8"/>`)
+const blank = photo(210)
+
+const v = (variantId: number, displayName: string, kind: string, isPrimary: boolean): FeedVariant => ({ variantId, displayName, isPrimary, kind, tier: 'standard', ownedQuantity: 0 })
+const TWO = [v(1, 'Normal', 'normal', true), v(2, 'Reverse Holofoil', 'reverse', false)]
+
+let t = Date.now()
+function row(id: string, over: Partial<FeedEntry> = {}): FeedEntry {
+  t -= 1000
+  return {
+    id, cardId: `sv1-${id}`, matched: true, name: `Seed card ${id}`, setName: 'Scarlet & Violet', setId: 'sv1',
+    number: '1', rarity: 'Common', images: null, capturePreviewUrl: blank, captureBlob: new Blob(), captureId: id,
+    captureTrackId: null, identity: null, confidence: 1, distance: -1, quantity: 1, variantId: null, variants: [],
+    printingPicked: false, detectingPrinting: false, alternates: [], capturedAt: t,
+    ...over,
+  }
+}
+
+let seedFeed: FeedEntry[] | undefined
+let seedStack: StackItem[] | undefined
+if (mixed) {
+  const capture = (id: string, hue: number, queued: boolean): StackItem => {
+    t -= 1000
+    return { id, trackId: 1, previewUrl: photo(hue), blob: new Blob(), capturedAt: t, identity: initialIdentity(), queued }
+  }
+  // Newest first: the two still waiting their turn, then the two being identified.
+  seedStack = [capture('q-1', 30, true), capture('q-0', 90, true), capture('p-1', 150, false), capture('p-0', 200, false)]
+  const named = (id: string, name: string, hue: number, over: Partial<FeedEntry> = {}) =>
+    row(id, { name, cardId: `sv1-${id}`, capturePreviewUrl: photo(hue), images: { low: art(hue, name), high: art(hue, name) }, ...over })
+  const done = { variants: TWO, variantId: 1, printingPicked: true }
+  seedFeed = [
+    named('d-0', 'Pikachu', 50, done),
+    row('n-0', { cardId: null, matched: false, name: 'Unidentified card', capturePreviewUrl: photo(320) }),
+    named('r-0', 'Pikachu', 50, { ...done, repeatOf: 'd-0' }),
+    named('pp-0', 'Gardevoir', 280, { variants: TWO }),
+    named('d-1', 'Charizard', 10, done),
+    row('o-0', { cardId: null, matched: false, name: 'Lightning Energy', capturePreviewUrl: photo(55), open: { kind: 'energy-type', label: 'Lightning Energy' } }),
+    named('pp-1', 'Squirtle', 195, { variants: TWO }),
+    named('d-2', 'Bulbasaur', 120, done),
+  ]
+  // The list keeps scan order (oldest first): the tray sorts newest first itself.
+  seedFeed.reverse()
+} else if (seedCount > 0) {
+  seedFeed = Array.from({ length: seedCount }, (_, i) => row(String(i + 1), { id: `seed-${i}`, captureId: `seed-${i}`, cardId: `sv1-${i + 1}`, name: `Seed card ${i + 1}`, number: String(i + 1) })).reverse()
+}
 
 const rootRoute = createRootRoute({
   component: () => (
@@ -48,13 +100,34 @@ const scanRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/scan',
   validateSearch: (raw: Record<string, unknown>): { card?: string } => ({ card: typeof raw.card === 'string' && raw.card ? raw.card : undefined }),
-  component: () => <Scan seedFeed={seedFeed} />,
+  component: () => <Scan seedFeed={seedFeed} seedStack={seedStack} />,
 })
 const router = createRouter({ routeTree: rootRoute.addChildren([scanRoute]), history: createMemoryHistory({ initialEntries: ['/scan'] }) })
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
+// `?tray=alone`: the tray by itself, with `window.__trayPush()` adding a capture
+// at the left, for the scroll-anchor check (review of #447: a reader scrolled
+// to older thumbnails must not see them slide away as new captures land).
+function TrayAlone() {
+  const make = (i: number): TrayItem => ({ id: `t-${i}`, kind: 'row', state: 'done', previewUrl: photo((i * 37) % 360), art: null, name: `Card ${i}`, repeat: false, arriving: false, capturedAt: i })
+  const [items, setItems] = React.useState<TrayItem[]>(() => Array.from({ length: 20 }, (_, i) => make(19 - i)))
+  React.useEffect(() => {
+    let n = 20
+    ;(window as unknown as { __trayPush: () => void }).__trayPush = () => setItems((xs) => [make(n++), ...xs])
+  }, [])
+  return (
+    <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0 }}>
+      <ScanTray items={items} onNodeRef={() => {}} onOpen={() => {}} />
+    </div>
+  )
+}
+
 createRoot(document.getElementById('root')!).render(
-  <QueryClientProvider client={queryClient}>
-    <RouterProvider router={router} />
-  </QueryClientProvider>,
+  params.get('tray') === 'alone' ? (
+    <TrayAlone />
+  ) : (
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  ),
 )

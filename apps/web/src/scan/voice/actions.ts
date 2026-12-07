@@ -171,7 +171,7 @@ export function propose(
   if (command.kind === 'remove') {
     return { actions: [{ ...base, id: mintId(), kind: 'remove' }], outcome: { ok: true, message: `Removing ${rowName(row)}` } }
   }
-  if (row && !row.cardId) return { actions: [], outcome: { ok: false, message: 'Identify that scan first — tap it in the list' } }
+  if (row && !row.cardId) return { actions: [], outcome: { ok: false, message: 'Identify that scan first — tap it in the tray' } }
   if (row && command.printing && row.variants.length && !pickVariant(command.printing, row.variants)) {
     return { actions: [], outcome: { ok: false, message: `${row.name} has no ${command.printing.label} printing` } }
   }
@@ -239,7 +239,7 @@ export function tick(
     if (a.settleAt === null) {
       if (row) {
         if (a.kind !== 'remove' && !row.cardId) {
-          const outcome = { ok: false, message: 'Identify that scan first — tap it in the list' }
+          const outcome = { ok: false, message: 'Identify that scan first — tap it in the tray' }
           dropped.push(outcome)
           next = fail(next, a.rowId, outcome.message)
           continue
@@ -250,7 +250,7 @@ export function tick(
         pending.push({ ...a, cardId: a.cardId ?? row.cardId, baseline: a.baseline ?? baselineOf(row), settleAt: now + HOLD_MS[a.kind] })
         attached.push(a.rowId)
       } else if (now > a.expiresAt || !inFlight(a.rowId)) {
-        const outcome = { ok: false, message: 'That scan didn’t make it to the list' }
+        const outcome = { ok: false, message: 'That scan didn’t make it to the tray' }
         dropped.push(outcome)
         next = fail(next, a.rowId, outcome.message)
       } else {
@@ -259,7 +259,7 @@ export function tick(
       continue
     }
     if (!row) {
-      const outcome = { ok: false, message: 'That card is no longer in the list' }
+      const outcome = { ok: false, message: 'That card is no longer in your scans' }
       dropped.push(outcome)
       next = fail(next, a.rowId, outcome.message)
       continue
@@ -285,7 +285,7 @@ export function settleAll(queue: VoiceQueue, feed: readonly FeedEntry[]): { queu
   })
   const dueIds = new Set(due.map((a) => a.id))
   const dropped = queue.pending.filter((a) => !dueIds.has(a.id))
-  const next = dropped.reduce((q, a) => fail(q, a.rowId, 'That scan was not in the list yet. Its voice change was not applied.'), queue)
+  const next = dropped.reduce((q, a) => fail(q, a.rowId, 'That scan was not in the tray yet. Its voice change was not applied.'), queue)
   return { queue: { ...next, pending: [] }, due, dropped }
 }
 
@@ -302,7 +302,7 @@ export interface ApplyResult { feed: FeedEntry[]; record: UndoRecord | null; out
 export function applyAction(feed: FeedEntry[], action: VoiceAction): ApplyResult {
   const index = feed.findIndex((e) => e.id === action.rowId)
   const row = feed[index]
-  if (!row) return { feed, record: null, outcome: { ok: false, message: 'That card is no longer in the list' } }
+  if (!row) return { feed, record: null, outcome: { ok: false, message: 'That card is no longer in your scans' } }
   if (action.cardId && row.cardId !== action.cardId) {
     return { feed, record: null, outcome: { ok: false, message: `${row.name} changed since you spoke — say it again` } }
   }
@@ -311,7 +311,7 @@ export function applyAction(feed: FeedEntry[], action: VoiceAction): ApplyResult
     const label = `Removed ${rowName(row)}`
     return { feed: feed.filter((e) => e.id !== row.id), record: { actionId: action.id, kind: 'remove', rowId: row.id, label, row, index }, outcome: { ok: true, message: label } }
   }
-  if (!row.cardId) return { feed, record: null, outcome: { ok: false, message: 'Identify that scan first — tap it in the list' } }
+  if (!row.cardId) return { feed, record: null, outcome: { ok: false, message: 'Identify that scan first — tap it in the tray' } }
 
   if (editedByHand(action, row)) {
     return { feed, record: null, cancelled: true, outcome: { ok: false, message: `Kept the change you made to ${row.name}` } }

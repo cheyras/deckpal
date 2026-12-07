@@ -154,8 +154,14 @@ export interface StripRereads {
    * The capture's read after the vote over the re-reads (`combineStripReads`),
    * read as they arrive and stopped as soon as more could not change it.
    * Never throws.
+   *
+   * `startedAt`: when the capture's PROCESSING started (processingQueue.ts). The
+   * frames are the shutter's (the window runs from `open`), but the reading
+   * deadline runs from whichever is later, so a capture that waited its turn in
+   * the queue is not past its deadline before it is read (owner request
+   * 2026-12-06).
    */
-  settle(captureId: string, read: OcrRead | null, now: () => number): Promise<VotedRead | null>
+  settle(captureId: string, read: OcrRead | null, now: () => number, startedAt?: number): Promise<VotedRead | null>
   /** Forget a capture (it failed, or the scanner is leaving). */
   drop(captureId: string): void
   /** Captures still holding frames, for tests and teardown. */
@@ -227,11 +233,11 @@ export function createStripRereads(deps: StripRereadDeps, tuning: RereadTuning =
       }
     },
 
-    async settle(captureId, read, now) {
+    async settle(captureId, read, now, startedAt) {
       const s = sessions.get(captureId)
       if (!s) return read
       try {
-        const deadline = s.t0 + tuning.deadlineMs
+        const deadline = Math.max(s.t0, startedAt ?? s.t0) + tuning.deadlineMs
         const windowEnd = s.t0 + tuning.windowMs
         const reads: (StripFields | null)[] = []
         // Frames that could still report: the ones grabbed and unread, plus the

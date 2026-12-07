@@ -196,10 +196,10 @@ try {
     await harness(page, 'removeRow', 'cap-n')
     await until(async () => (await rows.count()) === 3, 'the N row is removed')
     await say(page, 'N reverse holo')
-    await page.locator('[data-voice-caption="refused"]').getByText('Couldn’t find “n” in the list').waitFor()
+    await page.locator('[data-voice-caption="refused"]').getByText('Couldn’t find “n” in your scans').waitFor()
     assert.equal(await page.locator('[data-voice-pending]').count(), 0)
     await say(page, 'the Seel is a holo')
-    await page.locator('[data-voice-caption="refused"]').getByText('Couldn’t find “seel” in the list').waitFor()
+    await page.locator('[data-voice-caption="refused"]').getByText('Couldn’t find “seel” in your scans').waitFor()
     assert.equal(await page.locator('[data-voice-pending]').count(), 0)
 
     const listBeforeRefusals = await rows.allTextContents()
@@ -212,7 +212,7 @@ try {
     }
     for (const heard of ['this one is two copies and that one is a holo', 'this one is two copies and that one is normal', 'remove this one and that one']) {
       await say(page, heard, true, ['two copies'])
-      await page.locator('[data-voice-caption="refused"]').getByText('Which card did you mean? Say its full name or tap it in the list').waitFor()
+      await page.locator('[data-voice-caption="refused"]').getByText('Which card did you mean? Say its full name or tap it in the tray').waitFor()
       assert.equal(await page.locator('[data-voice-pending]').count(), 0)
       assert.deepEqual(await rows.allTextContents(), listBeforeRefusals)
       if (heard.endsWith('normal')) await page.screenshot({ path: path.join(outputDir, `${name}-two-cards.png`) })
@@ -240,7 +240,7 @@ try {
       ['Porygon 2, reverse holo', 'Porygon2 reverse holo'],
     ]) {
       await say(page, alternatives[0], true, alternatives.slice(1))
-      await page.locator('[data-voice-caption="refused"]').getByText('Which card did you mean? Say its full name or tap it in the list').waitFor()
+      await page.locator('[data-voice-caption="refused"]').getByText('Which card did you mean? Say its full name or tap it in the tray').waitFor()
       assert.equal(await page.locator('[data-voice-pending]').count(), 0)
       assert.deepEqual(await rows.allTextContents(), beforeNumericName)
       await page.clock.runFor(4_200)
@@ -366,7 +366,7 @@ try {
     await harness(page, 'setInFlight', null)
     await page.clock.runFor(200)
     await page.locator('[data-voice-caption="refused"]').waitFor()
-    await page.getByText('Identify that scan first — tap it in the list').waitFor()
+    await page.getByText('Identify that scan first — tap it in the tray').waitFor()
     await harness(page, 'identify', 'cap-unidentified', 'Venonat')
     await harness(page, 'editRow', 'cap-unidentified', 2, 21)
     await page.clock.runFor(4_600)
@@ -381,7 +381,7 @@ try {
     await harness(page, 'enterVerify')
     const unidentifiedWarning = page.getByRole('alert').getByText('Voice change not applied')
     await unidentifiedWarning.waitFor()
-    await page.getByText('Identify that scan first — tap it in the list').waitFor()
+    await page.getByText('Identify that scan first — tap it in the tray').waitFor()
     assert.equal(await page.getByRole('button', { name: 'Add cards' }).isDisabled(), true)
     await page.getByRole('button', { name: 'Continue without the voice change' }).click()
     assert.equal(await page.getByRole('button', { name: 'Add cards' }).isEnabled(), true)
@@ -442,7 +442,7 @@ try {
     await say(page, 'reverse holo')
     await page.locator('[data-voice-caption="heard"]').waitFor()
     await harness(page, 'enterVerify')
-    await page.getByRole('alert').getByText('That scan was not in the list yet. Its voice change was not applied.').waitFor()
+    await page.getByRole('alert').getByText('That scan was not in the tray yet. Its voice change was not applied.').waitFor()
     assert.equal(await page.getByRole('button', { name: 'Add cards' }).isDisabled(), true)
     await page.getByRole('button', { name: 'Continue without the voice change' }).click()
     await harness(page, 'setInFlight', null)

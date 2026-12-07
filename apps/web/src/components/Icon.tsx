@@ -66,6 +66,8 @@ export type IconName =
   | 'pause'
   | 'play'
   | 'rotate'
+  | 'clock'
+  | 'question'
 
 const PATHS: Record<IconName, React.ReactNode> = {
   cards: (
@@ -354,6 +356,8 @@ const PATHS: Record<IconName, React.ReactNode> = {
   pause: <path d="M9 5v14M15 5v14" />,
   play: <path d="M7 5l12 7-12 7z" />,
   rotate: <><path d="M20 12a8 8 0 11-2.34-5.66" /><path d="M20 4v4h-4" /></>,
+  clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+  question: <><path d="M9 9a3 3 0 115.2 2c-.9.8-2.2 1.3-2.2 2.8v.4" /><circle cx="12" cy="18" r="0.6" fill="currentColor" /></>,
 }
 
 export function Icon({

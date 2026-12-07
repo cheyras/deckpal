@@ -16,12 +16,12 @@
 //   pri  message                                   enter      dwell   exit
 //    1   capture failed / notice                   0          2,000   —
 //    2   Captured ✓                                0          1,200   —
-//    3   Got it — {name} / Needs you — in the list 0          1,500   —
+//    3   Got it — {name} / Needs you — in the tray 0          1,500   —
 //    4   Same card again · kept as a copy + Undo   0          4,000   —
 //    5   Scanned ✓ {name} (+ Scan again ≥ 2.5 s)   1,500*     1,000   600
 //    6   back of a card / closer / focusing        400        1,000   300
 //    7   Hold steady…                              500        800     300
-//    8   N scans need you — in the list below      800        1,500   0
+//    8   N scans need you — tap them in the tray   800        1,500   0
 //    9   Point the camera at a card                800        —       0
 //   (* after the capture)
 //
@@ -191,7 +191,7 @@ function messageFor(key: StatusKey, f: StatusFacts, events: StatusLine['events']
     case 'needs':
       return {
         key,
-        text: f.unresolved === 1 ? 'One scan needs you — it’s in the list below' : `${f.unresolved} scans need you — they’re in the list below`,
+        text: f.unresolved === 1 ? 'One scan needs you — tap it in the tray' : `${f.unresolved} scans need you — tap them in the tray`,
         actions: [],
       }
     case 'idle':

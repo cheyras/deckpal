@@ -190,7 +190,7 @@ describe('status line — properties over random sessions', () => {
         landAt = Infinity
         name = rnd() < 0.8 ? `Card ${capSeq}` : null
         if (rnd() < 0.25) same = { seq: ++sameSeq }
-        else if (watching) landed = { seq: ++landedSeq, text: name ? `Got it — ${name}` : 'Needs you — it’s in the list' }
+        else if (watching) landed = { seq: ++landedSeq, text: name ? `Got it — ${name}` : 'Needs you — it’s in the tray' }
         if (!name) unresolved++
       }
       // Disturbances: the episode breaks now and then; facts flicker tick to tick.

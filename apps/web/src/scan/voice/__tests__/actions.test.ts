@@ -152,7 +152,7 @@ describe('the queue', () => {
 
   it('lets go of a command whose capture was discarded or never arrived', () => {
     const q = enqueue(EMPTY_QUEUE, propose({ kind: 'remove' }, 'gone', [], 0, mint).actions)
-    assert.equal(tick(q, [], 10, () => false).dropped[0].message, 'That scan didn’t make it to the list')
+    assert.equal(tick(q, [], 10, () => false).dropped[0].message, 'That scan didn’t make it to the tray')
     assert.equal(tick(q, [], WAIT_FOR_ROW_MS + 1, () => true).dropped.length, 1)
     assert.equal(tick(q, [], WAIT_FOR_ROW_MS - 1, () => true).dropped.length, 0)
   })
@@ -405,7 +405,7 @@ describe('accepted action lifecycle and Verify warnings', () => {
     const held = tick(acceptProposal(EMPTY_QUEUE, 'r1', propose(spec('three'), 'r1', [row('r1')], 0, mint)), [row('r1')], 0, () => false)
     const removed = tick(held.queue, [], 1, () => false)
     assert.equal(removed.queue.pending.length, 0)
-    assert.equal(warningFor(removed.queue, 'r1'), 'That card is no longer in the list')
+    assert.equal(warningFor(removed.queue, 'r1'), 'That card is no longer in your scans')
   })
 
   it('keeps a landing failure after manual identification and Verify', () => {
@@ -414,7 +414,7 @@ describe('accepted action lifecycle and Verify warnings', () => {
     const identified = [row('r1')]
     const verify = settleAll(landed.queue, identified)
     assert.equal(verify.due.length, 0)
-    assert.equal(warningFor(verify.queue, 'r1'), 'Identify that scan first — tap it in the list')
+    assert.equal(warningFor(verify.queue, 'r1'), 'Identify that scan first — tap it in the tray')
     assert.equal(identified[0].printingPicked, false)
   })
 
@@ -423,7 +423,7 @@ describe('accepted action lifecycle and Verify warnings', () => {
     const settled = settleAll(q, [])
     assert.equal(settled.due.length, 0)
     assert.equal(settled.dropped.length, 1)
-    assert.match(warningFor(settled.queue, 'r1')!, /not in the list yet/)
+    assert.match(warningFor(settled.queue, 'r1')!, /not in the tray yet/)
   })
 
   it('records every apply failure while preserving deliberate manual edits', () => {

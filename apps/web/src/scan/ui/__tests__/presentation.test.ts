@@ -373,3 +373,49 @@ describe('presentation — the edges (§5.2)', () => {
     assert.equal(s.tick({ lock: false, spot: null }).cls, 'hard', 'no lock and no spot look')
   })
 })
+
+describe('presentation — a pause for a sheet over the camera (review of #447)', () => {
+  it('the card still lying there when the sheet closes is not taken again', () => {
+    const r = rig()
+    assert.equal(r.tick({ look: A }).candidate, 'first')
+    r.fire('first')
+    r.hold(10)
+    // The sheet opens: no ticks for a while, the episode kept.
+    r.p.suspend()
+    for (let i = 0; i < 40; i++) {
+      const rep = r.tick({ lock: 7, look: A_JITTER[i % A_JITTER.length], spot: A })
+      assert.equal(rep.candidate, null, `tick ${i} after resuming`)
+      assert.equal(rep.state, 'watching', `tick ${i} after resuming`)
+    }
+  })
+
+  it('a reset in its place would have taken it again (what the pause must not do)', () => {
+    const r = rig()
+    r.tick({ look: A })
+    r.fire('first')
+    r.hold(10)
+    r.p.reset()
+    assert.equal(ticksToCandidate(() => r.tick({ look: A, spot: A }))?.kind, 'disturbed')
+  })
+
+  it('a card swapped while the sheet was open is a new presentation', () => {
+    const r = rig()
+    r.tick({ look: A })
+    r.fire('first')
+    r.hold(10)
+    r.p.suspend()
+    const got = ticksToCandidate(() => r.tick({ look: B, spot: B }))
+    assert.ok(got, 'the swapped card fires')
+    assert.equal(got!.kind, 'disturbed')
+  })
+
+  it('a card taken away while the sheet was open leaves the next card to fire', () => {
+    const r = rig()
+    r.tick({ look: A })
+    r.fire('first')
+    r.hold(10)
+    r.p.suspend()
+    for (let i = 0; i < VACANT_TICKS + 1; i++) r.tick({ lock: false })
+    assert.ok(ticksToCandidate(() => r.tick({ look: B })), 'the next card fires')
+  })
+})

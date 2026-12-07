@@ -249,7 +249,7 @@ export function useScannerVoice({ enabled, feed, setFeed, lastCaptureId, inFligh
       const parsed = parseAlternatives(r.alternatives, snapshot.rows)
       const command = parsed.command
       if (parsed.refused === 'ambiguous-target' || parsed.refused === 'two-cards') {
-        show('refused', 'Which card did you mean? Say its full name or tap it in the list')
+        show('refused', 'Which card did you mean? Say its full name or tap it in the tray')
         return
       }
       if (parsed.refused === 'invalid-count') {
@@ -257,7 +257,7 @@ export function useScannerVoice({ enabled, feed, setFeed, lastCaptureId, inFligh
         return
       }
       if (parsed.unresolvedName) {
-        show('refused', `Couldn’t find “${parsed.unresolvedName}” in the list`)
+        show('refused', `Couldn’t find “${parsed.unresolvedName}” in your scans`)
         return
       }
       if (!command) {
@@ -283,7 +283,7 @@ export function useScannerVoice({ enabled, feed, setFeed, lastCaptureId, inFligh
       }
       // "That one" can be a scan the reader already removed.
       if (!feedRef.current.some((e) => e.id === rowId) && !cbRef.current.inFlight(rowId)) {
-        show('refused', 'That scan isn’t in the list any more')
+        show('refused', 'That scan isn’t in your scans any more')
         return
       }
       const proposal = propose(command, rowId, feedRef.current, Date.now(), () => `va-${++actionSeq.current}`)
@@ -342,7 +342,7 @@ export function useScannerVoice({ enabled, feed, setFeed, lastCaptureId, inFligh
     if (!queueRef.current.pending.length) return
     const s = settleAll(queueRef.current, feedRef.current)
     commitQueue(s.queue)
-    for (const action of s.dropped) show('refused', `That scan was not in the list yet. Its voice change was not applied.`)
+    for (const action of s.dropped) show('refused', `That scan was not in the tray yet. Its voice change was not applied.`)
     if (s.due.length) applyDue(s.due)
   }, [applyDue, commitQueue, settleUtterances, show])
 

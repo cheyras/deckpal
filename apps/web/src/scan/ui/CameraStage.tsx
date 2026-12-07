@@ -1,7 +1,12 @@
-// The camera view — top ~55-60% of the stage (prototype.html's
-// `#camera-view`). Live video, the reticle + tracked-quad overlay, the
-// incoming stack docked on the right edge, a hint pill, and the permission-
+// The camera view — top of the stage (prototype.html's `#camera-view`). Live
+// video, the reticle + tracked-quad overlay, a hint pill, and the permission-
 // flow overlays (requesting/denied/error) ported from the previous Scan.tsx.
+//
+// NO STACK ON THE PICTURE (owner request 2026-12-06): captures fly straight
+// down to the tray under the camera (ScanTray.tsx); nothing parks on the
+// camera's right edge any more. `stackItems` is optional and the scan route
+// passes none; only the hand-off motion fixture (tests/browser/
+// scanReviewMotionFixture.tsx) still draws the old stack.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/Icon'
 import { DURATION as TOKENS, EASE as TOKEN_EASE } from '../../lib/motion'
@@ -36,6 +41,9 @@ function StatusText({ text }: { text: string }) {
   )
 }
 
+/** Below this box width the status pill wraps inside the box (CameraStage `narrow`). */
+const NARROW_BOX_PX = 300
+
 export function CameraStage({
   videoRef,
   camState,
@@ -63,12 +71,10 @@ export function CameraStage({
   onStatusAction?: (id: StatusActionId) => void
   /** The capture the pill's "Scanned ✓" is about: its tray thumbnail is ringed. */
   currentEpisodeId?: string | null
-  /** Captures still waiting on a verdict, plus the one or two showing theirs on
-   *  the way out. Nothing in the stack is interactive — the 2026-09-06 ruling
-   *  sends every settled capture down to the list, where the reader acts on it —
-   *  so this component passes the items through and nothing else. */
-  stackItems: StackItem[]
-  onStackNodeRef: (id: string, el: HTMLDivElement | null) => void
+  /** The old on-picture stack (IncomingStack). Not drawn when absent, which is
+   *  how the scan route uses this component since 2026-12-06 (the tray). */
+  stackItems?: StackItem[]
+  onStackNodeRef?: (id: string, el: HTMLDivElement | null) => void
   onRetry: () => void
   onReportCamera: () => void
   /**
@@ -127,6 +133,12 @@ export function CameraStage({
   const [side, setSide] = useState<{ width: number; height: number } | null>(null)
   const cropRef = useRef(cropToReticle)
   cropRef.current = cropToReticle
+  // A NARROW BOX (a phone on its side: 200 px at 844×390, review of #447). The
+  // pill hangs from the slot, which is wider than the box there, so a long line
+  // ran past the picture and over the report button. Narrow, the pill keeps
+  // inside the box and wraps to two lines, and the report button moves to the
+  // box's top corner, clear of it.
+  const narrow = !!side && side.width < NARROW_BOX_PX
 
   useLayoutEffect(() => {
     const slot = slotRef.current
@@ -224,7 +236,7 @@ export function CameraStage({
           </svg>
         )}
         {live && <QuadOverlay state={engineState} box={box} />}
-        {live && <IncomingStack items={stackItems} onNodeRef={onStackNodeRef} currentEpisodeId={currentEpisodeId} />}
+        {live && stackItems && onStackNodeRef && <IncomingStack items={stackItems} onNodeRef={onStackNodeRef} currentEpisodeId={currentEpisodeId} />}
 
         {live && (
           <>
@@ -233,7 +245,8 @@ export function CameraStage({
               type="button"
               onClick={onReportCamera}
               title="Flag this camera moment for review"
-              className="absolute right-[8px] bottom-[8px] z-30 flex h-[30px] w-[30px] items-center justify-center rounded-full bg-black/45 text-white/80 backdrop-blur hover:text-white"
+              data-scan-report-camera
+              className={`absolute right-[8px] ${narrow ? 'top-[8px]' : 'bottom-[8px]'} z-30 flex h-[30px] w-[30px] items-center justify-center rounded-full bg-black/45 text-white/80 backdrop-blur hover:text-white`}
             >
               <Icon name="bug" size={15} />
             </button>
@@ -275,11 +288,14 @@ export function CameraStage({
             data-scan-status={status.key}
             role="status"
             aria-live="polite"
-            className={`absolute bottom-[14px] left-1/2 z-50 flex min-w-[200px] max-w-[calc(100%-56px)] -translate-x-1/2 items-center justify-center gap-[8px] whitespace-nowrap rounded-full bg-black/60 py-[6px] text-[13px] font-semibold text-white backdrop-blur ${
+            style={narrow && side ? { maxWidth: side.width - 16 } : undefined}
+            className={`absolute bottom-[14px] left-1/2 z-50 flex -translate-x-1/2 items-center justify-center gap-[8px] bg-black/60 py-[6px] text-[13px] font-semibold text-white backdrop-blur ${
+              narrow ? 'w-max min-w-0 rounded-[14px] text-center leading-[1.25]' : 'min-w-[200px] max-w-[calc(100%-56px)] whitespace-nowrap rounded-full'
+            } ${
               status.actions.length ? 'pl-[14px] pr-[6px]' : 'pointer-events-none px-[14px]'
             }`}
           >
-            <span ref={pillTextRef} data-scan-status-text className="min-w-0 truncate">
+            <span ref={pillTextRef} data-scan-status-text className={narrow ? 'line-clamp-2 min-w-0' : 'min-w-0 truncate'}>
               <StatusText text={status.text} />
             </span>
             {status.actions.map((a) => (
