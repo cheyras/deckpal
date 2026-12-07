@@ -107,18 +107,36 @@ const documentFilePattern = /\.(?:xml|txt)(?:\?.*)?$/
 // than SHELL_NETWORK_TIMEOUT_MS — offline and flaky-network launches behave
 // as before.
 const SHELL_NETWORK_TIMEOUT_MS = 3500
+// The whole exchange is inside the timeout, not just the headers: `fetch()`
+// resolves when the headers arrive, so a body that stalls after them would
+// otherwise never fall back (Astra review of #439). And new HTML is only used
+// once its entry module(s) have loaded too: this worker's precache knows only
+// its own build, so a page of the NEXT build whose entry script then failed to
+// download (the connection dropped in between) would be a blank screen with no
+// way back. If the entry cannot be fetched, the cached shell of this build is
+// served instead, which boots. (Lazy chunks have their own recovery,
+// lazyRoute.ts.) Fetching the entry here also warms the HTTP cache the page
+// itself is about to read.
+const ENTRY_SCRIPT_RE = /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["']/gi
 const networkFirstShell = async (options: Parameters<typeof shellHandler>[0]): Promise<Response> => {
   const { request } = options
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), SHELL_NETWORK_TIMEOUT_MS)
   try {
-    const ctl = new AbortController()
-    const timer = setTimeout(() => ctl.abort(), SHELL_NETWORK_TIMEOUT_MS)
-    const res = await fetch(request, { signal: ctl.signal }).finally(() => clearTimeout(timer))
+    const res = await fetch(request, { signal: ctl.signal })
     // Only a real HTML document replaces the shell. A 5xx, an SSO redirect to
     // a login page on another origin, or anything else falls back.
     const ct = res.headers.get('content-type') ?? ''
-    if (res.ok && !res.redirected && ct.includes('text/html')) return res
+    if (res.ok && !res.redirected && ct.includes('text/html')) {
+      const html = await res.text()
+      const entries = [...html.matchAll(ENTRY_SCRIPT_RE)].map((m) => new URL(m[1]!, request.url).href)
+      const loaded = await Promise.all(entries.map((u) => fetch(u, { signal: ctl.signal }).then((r) => (r.ok ? r.arrayBuffer().then(() => true) : false), () => false)))
+      if (loaded.every(Boolean)) return new Response(html, { status: res.status, statusText: res.statusText, headers: res.headers })
+    }
   } catch {
     // Offline, aborted by the timeout, or a network error: use the shell.
+  } finally {
+    clearTimeout(timer)
   }
   return shellHandler(options)
 }
