@@ -363,6 +363,8 @@ export interface GateRow {
   variants?: readonly PrintingCandidate[]
   printingPicked?: boolean
   variantId?: number | null
+  /** See FeedEntry.printingsLoad. */
+  printingsLoad?: 'failed' | 'empty' | null
   /** An "identified, which printing?" row (WI-8): named at family level, not yet a card. */
   open?: { kind: string; label: string } | null
 }
@@ -376,6 +378,11 @@ export function needsPrinting(row: GateRow): boolean {
   if (row.open) return true
   if (row.cardId === null) return false
   if (row.variantId != null && row.printingPicked) return false
+  // A NAMED ROW WHOSE PRINTINGS HAVE NOT LOADED (2026-12-06) waits too: it used
+  // to read as resolved (nothing to pick from), show no picker, pass this gate,
+  // and then be refused by commit.ts as "needs a printing" with no way to give
+  // one. Only a card the catalog has no printings for at all goes through.
+  if (row.variantId == null && row.variants !== undefined && row.variants.length === 0 && row.printingsLoad !== 'empty') return true
   return printingState({ detectingPrinting: false, variants: row.variants ?? [], printingPicked: !!row.printingPicked }) === 'needs-pick'
 }
 

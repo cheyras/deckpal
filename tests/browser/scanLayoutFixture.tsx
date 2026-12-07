@@ -19,7 +19,7 @@ const seedFeed: FeedEntry[] | undefined = seedCount > 0
       id: `seed-${i}`, cardId: `sv1-${i + 1}`, matched: true, name: `Seed card ${i + 1}`, setName: 'Scarlet & Violet', setId: 'sv1',
       number: String(i + 1), rarity: 'Common', images: null, capturePreviewUrl: blank, captureBlob: new Blob(), captureId: `seed-${i}`,
       captureTrackId: null, identity: null, confidence: 1, distance: -1, quantity: 1, variantId: null, variants: [],
-      printingPicked: true, detectingPrinting: false, alternates: [], capturedAt: Date.now(),
+      printingPicked: false, detectingPrinting: false, alternates: [], capturedAt: Date.now(),
     }) as FeedEntry)
   : undefined
 

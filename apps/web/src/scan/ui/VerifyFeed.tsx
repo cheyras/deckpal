@@ -82,6 +82,7 @@ export function VerifyFeed({
   onSortChange,
   onQuantityChange,
   onVariantChange,
+  onRetryPrintings,
   onCorrect,
   onRemove,
   onDiscard,
@@ -121,6 +122,8 @@ export function VerifyFeed({
   clearFab?: boolean
   onQuantityChange: (id: string, quantity: number) => void
   onVariantChange: (id: string, variantId: number) => void
+  /** Ask the catalog again for a card whose printings failed to load. */
+  onRetryPrintings?: (cardId: string) => void
   onCorrect: (id: string, match: ScanMatch) => void
   onRemove: (id: string) => void
   onDiscard?: (entry: FeedEntry) => void
@@ -505,6 +508,7 @@ export function VerifyFeed({
                 entry={entry}
                 onQuantityChange={onQuantityChange}
                 onVariantChange={onVariantChange}
+                onRetryPrintings={onRetryPrintings}
                 onCorrect={onCorrect}
                 onRemove={onRemove}
                 onDiscard={onDiscard}
