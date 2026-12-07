@@ -12,9 +12,11 @@
  * 0 and keeps its tool result in the result's "initial response messages" —
  * outside `steps`. The follow-up was built from
  * `steps.flatMap((step) => step.response.messages)`, so it carried the approved
- * call (in the prepared messages) with no result. The SDK lets that through
- * (approved ids are excluded from its missing-result check), and the provider
- * then receives a `tool_use` with no `tool_result`.
+ * call (in the prepared messages) with no result. Up to ai 7.0.137 the SDK let
+ * that through (approved ids were excluded from its missing-result check) and
+ * the provider received a `tool_use` with no `tool_result`; since 7.0.138 the
+ * SDK refuses the leg with MissingToolResultsError instead. Either way the leg
+ * fails, so the follow-up must carry the result.
  *
  * `StreamTextResult.responseMessages` is the SDK's own accumulation: initial
  * response messages, then every step's (`ai/dist/index.js`, `get

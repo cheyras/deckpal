@@ -34,14 +34,14 @@
     "test:admin-credits": "node --import tsx --test src/credits/__tests__/*.test.ts"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.63",
-    "@ai-sdk/gateway": "^4.0.91",
+    "@ai-sdk/anthropic": "4.0.115",
+    "@ai-sdk/gateway": "^4.0.163",
     "@deckpal/agent-tools": "workspace:*",
     "@deckpal/db": "workspace:*",
     "@deckpal/matching": "workspace:*",
     "@deckpal/sim": "workspace:*",
     "@deckpal/storage": "workspace:*",
-    "ai": "7.0.113",
+    "ai": "7.0.189",
     "express": "^5.3.0",
     "express-rate-limit": "8.7.5",
     "helmet": "^8.3.0",
