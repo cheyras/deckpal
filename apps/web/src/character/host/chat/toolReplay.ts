@@ -121,10 +121,11 @@ type WireMessageLike = { role: string; parts: WirePartLike[] }
  *
  * The approval answer is a one-leg message: the SDK reads it only at the end
  * of the final message, runs the call, and streams its output. Left in the
- * wire after that, it is a tool call with no result on every later leg. The
- * SDK exempts approved ids from its missing-result check
- * (`approvedToolCallIds` in `ai/dist/index.js`) and drops the approval
- * response, so the provider receives a `tool_use` with no `tool_result`. The
+ * wire after that, it is a tool call with no result on every later leg. Up to
+ * ai 7.0.137 the SDK exempted approved ids from its missing-result check and
+ * dropped the approval response, so the provider received a `tool_use` with no
+ * `tool_result`; since 7.0.138 the SDK refuses such a leg outright with
+ * MissingToolResultsError. Either way the later leg fails unless settled. The
  * call's chip cannot carry the result either: it was marked replayed on the
  * leg that answered it.
  *
