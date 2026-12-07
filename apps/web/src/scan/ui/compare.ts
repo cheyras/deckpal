@@ -46,18 +46,18 @@ export type NumberCorner = 'left' | 'right'
 
 /**
  * The printed number's rectangle ON THE CARD — the catalog image, which is the
- * card and nothing else. Generous on purpose: the set badge and regulation mark
- * sit beside the number on a modern card and belong in the callout; the scans
- * vary a few percent in where the strip sits.
+ * card and nothing else. Just the number line (PR #446 review: the callout has
+ * to be a real enlargement of the number, not a box over the card's bottom
+ * third), with a little room for the scans' few percent of drift.
  *
  *   left   Sun & Moon onward: regulation mark, set badge, `NNN/NNN`, rarity,
- *          along the bottom-left under the attack text.
+ *          on the last line of the bottom-left, under the illustrator.
  *   right  Before 2017 (WotC through XY): `NN/NNN` alone in the bottom-right
  *          corner, often with the set symbol near it.
  */
 export const CATALOG_NUMBER_REGION: Readonly<Record<NumberCorner, Region>> = {
-  left: { x0: 0.02, y0: 0.87, x1: 0.38, y1: 0.985 },
-  right: { x0: 0.64, y0: 0.88, x1: 0.98, y1: 0.99 },
+  left: { x0: 0.03, y0: 0.92, x1: 0.36, y1: 0.985 },
+  right: { x0: 0.7, y0: 0.915, x1: 0.97, y1: 0.98 },
 }
 
 /**
@@ -70,8 +70,8 @@ export const CATALOG_NUMBER_REGION: Readonly<Record<NumberCorner, Region>> = {
  * looser one.
  */
 export const CAPTURE_NUMBER_REGION: Readonly<Record<NumberCorner, Region>> = {
-  left: { x0: 0.02, y0: 0.83, x1: 0.4, y1: 0.995 },
-  right: { x0: 0.6, y0: 0.84, x1: 0.98, y1: 1.0 },
+  left: { x0: 0.02, y0: 0.855, x1: 0.38, y1: 0.99 },
+  right: { x0: 0.6, y0: 0.85, x1: 0.98, y1: 1.0 },
 }
 
 /**
@@ -101,6 +101,55 @@ export function contains(outer: Region, inner: Region): boolean {
 export function numberCornerForSet(setId: string | null | undefined): NumberCorner | null {
   if (!setId) return null
   return /^(sv|swsh|sm|me)/i.test(setId) ? 'left' : 'right'
+}
+
+// ── ORIENTATION (PR #446 review) ────────────────────────────────────────────
+//
+// `rectify.ts` assumes a card is roughly upright: one lying sideways or upside
+// down rectifies sideways or upside down (its header measures 3 of 42 owner
+// captures like that), and nothing records which. A crop of the upright bottom
+// corner would then magnify artwork. So the capture can be turned in quarter
+// turns where its orientation is not known (no read: a read off the number
+// ROIs means the card was upright). The turn is applied to the whole image,
+// and the callout crops the TURNED image, so the crop follows the card.
+
+/** Clockwise quarter turns to show a capture upright. */
+export type QuarterTurns = 0 | 1 | 2 | 3
+
+export function nextTurn(t: QuarterTurns): QuarterTurns {
+  return ((t + 1) % 4) as QuarterTurns
+}
+
+/**
+ * The CSS transform that shows a capture turned `turns` clockwise quarter
+ * turns inside its own card-shaped box (width / height = `aspect`). A quarter
+ * turn of a portrait warp is landscape, so odd turns also stretch it back: the
+ * sideways card the warp squeezed into the portrait frame comes out upright at
+ * card proportions. Applied right to left: scale, then rotate, about the
+ * centre.
+ */
+export function turnTransform(turns: QuarterTurns, aspect: number): string | undefined {
+  if (turns === 0) return undefined
+  if (turns === 2) return 'rotate(180deg)'
+  return `rotate(${turns * 90}deg) scale(${1 / aspect}, ${aspect})`
+}
+
+/**
+ * Where a point of the SHOWN (turned) capture comes from in the stored one,
+ * both in fractions of the image. What `turnTransform` does, as arithmetic, so
+ * the tests can hold the two to each other.
+ */
+export function turnedToSource(u: number, v: number, turns: QuarterTurns): { x: number; y: number } {
+  switch (turns) {
+    case 0:
+      return { x: u, y: v }
+    case 1:
+      return { x: v, y: 1 - u }
+    case 2:
+      return { x: 1 - u, y: 1 - v }
+    case 3:
+      return { x: 1 - v, y: u }
+  }
 }
 
 /** What a row carries of its capture's OCR read (FeedEntry.read). */
@@ -184,9 +233,11 @@ export function magnify(
 /**
  * THE WALK (2026-12-06, owner's choice "for now"): every card, in the order it
  * was scanned — not the list's current sort, and not only the cards that need
- * attention. The feed is already kept in shutter order (`feed.addArrival`), but
- * swipe review may be handed the reader's sorted view, so the order is taken
- * from `capturedAt` here; equal clocks keep the order they came in.
+ * attention. Hand it the FEED, which `feed.addArrival` keeps in shutter order
+ * and `resolveRow` edits in place, never the reader's sorted view: equal clocks
+ * keep the order they came in, and that order must not move when a card is
+ * renamed (PR #446 review: a catalog-sorted view let a correction push the
+ * card it named behind its twin before its printing was picked).
  */
 export function swipeOrder<T extends Pick<FeedEntry, 'capturedAt'>>(entries: readonly T[]): T[] {
   return entries

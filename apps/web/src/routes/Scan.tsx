@@ -1514,7 +1514,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
             // down. The reader is looking at this row's candidates right now,
             // and a round trip that finally came back does not get to change
             // the card under their finger. Same principle `narrowedIdentity`
-            // already enforces with `verified`.
+            // already enforces with `verified` and a reader-picked name (`feed.acceptsLateCorrection`).
             if (pickerRowRef.current === row.id) return prev
             const identity = narrowedIdentity(row, outcome.resolved)
             if (!identity) return prev
@@ -2460,7 +2460,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
 
             {reviewMode === 'list' ? (
               <VerifyFeed
-                entries={view}
+                entries={feed}
                 sort={feedSort}
                 onSortChange={changeSort}
                 // No Add bar under the list when nothing in it can commit yet.
@@ -2487,7 +2487,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
               <SwipeReview
                 // Every card, walked in scan order (compare.ts swipeQueue). A
                 // change keeps the card in front: its printing is still to pick.
-                entries={view}
+                entries={feed}
                 owned={ownedRunning}
                 onQuantityChange={changeQuantity}
                 onVariantChange={changeVariant}

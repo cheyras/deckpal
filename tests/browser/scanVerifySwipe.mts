@@ -91,7 +91,20 @@ interface Layout {
   vw: number
   vh: number
   card: Box | null
-  panes: { kind: string; box: Box; callout: Box | null; calloutImg: { loaded: boolean; w: number } | null; caption: string | null }[]
+  panes: {
+    kind: string
+    box: Box
+    callout: Box | null
+    calloutImg: { loaded: boolean; w: number } | null
+    caption: string | null
+    /** The callout's crop alone (no caption), and how many times it enlarges the image. */
+    crop: Box | null
+    zoom: number | null
+    rotate: boolean
+    turn: string | null
+  }[]
+  face: Box | null
+  numberRow: { height: number; cells: Box[] } | null
   controls: { label: string; box: Box; hit: boolean }[]
   barTop: number | null
   front: string | null
@@ -106,9 +119,22 @@ async function measure(page: Page): Promise<Layout> {
     const panes = front ? [...front.querySelectorAll('[data-compare]')].map((p) => {
       const c = p.querySelector('[data-callout]')
       const img = c && c.querySelector('img')
-      const cap = c && c.querySelector('div + div')
-      return { kind: p.getAttribute('data-compare'), box: r(p), callout: r(c), calloutImg: img ? { loaded: img.complete && img.naturalWidth > 0, w: img.naturalWidth } : null, caption: cap ? cap.textContent : null }
+      const cap = c && c.querySelector(':scope > div + div')
+      const crop = c && c.querySelector(':scope > div')
+      const whole = crop && crop.querySelector(':scope > div')
+      const main = p.querySelector(':scope > img')
+      return {
+        kind: p.getAttribute('data-compare'), box: r(p), callout: r(c),
+        calloutImg: img ? { loaded: img.complete && img.naturalWidth > 0, w: img.naturalWidth } : null,
+        caption: cap ? cap.textContent : null,
+        crop: r(crop), zoom: whole ? whole.getBoundingClientRect().width / p.getBoundingClientRect().width : null,
+        rotate: !!p.querySelector('[data-rotate-capture]'),
+        turn: main ? main.style.transform || null : null,
+      }
     }) : []
+    const face = front && front.querySelector(':scope > div > div')
+    const zoomRow = front && front.querySelector('[data-number-zoom]')
+    const numberRow = zoomRow ? { height: zoomRow.getBoundingClientRect().height, cells: [...zoomRow.querySelectorAll('[data-zoom] > div > div')].map(r) } : null
     const controls = [...document.querySelectorAll('[data-swipe-controls] button, [data-swipe-controls] select')].map((b) => {
       const box = r(b)
       const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
@@ -116,7 +142,7 @@ async function measure(page: Page): Promise<Layout> {
     })
     const bar = document.querySelector('[data-fab-bar]')
     const prog = document.querySelector('[data-swipe-progress]')
-    return { vw: window.innerWidth, vh: window.visualViewport ? window.visualViewport.height : window.innerHeight, card: r(front), panes, controls, barTop: bar ? bar.getBoundingClientRect().top : null, front: front && front.getAttribute('data-row-id'), progress: prog && prog.textContent }
+    return { vw: window.innerWidth, vh: window.visualViewport ? window.visualViewport.height : window.innerHeight, card: r(front), face: r(face), numberRow, panes, controls, barTop: bar ? bar.getBoundingClientRect().top : null, front: front && front.getAttribute('data-row-id'), progress: prog && prog.textContent }
   })()`)) as Layout
 }
 
@@ -139,6 +165,20 @@ function checkFace(tag: string, m: Layout, expect: { panes: string[]; captions: 
     assert.ok(p.callout!.height >= 40, `${tag}: the ${p.kind} callout is legible-size (${Math.round(p.callout!.height)}px tall)`)
     assert.ok(p.calloutImg?.loaded, `${tag}: the ${p.kind} callout's image loaded`)
     assert.equal(p.caption, expect.captions[p.kind] ?? null, `${tag}: the ${p.kind} callout's caption`)
+    // A REAL ENLARGEMENT IN THE CORNER (PR #446 review): the crop shows the
+    // image at about twice its size, and is no box over the bottom third.
+    assert.ok(p.zoom! >= 1.8, `${tag}: the ${p.kind} callout enlarges the number (${p.zoom!.toFixed(2)}x)`)
+    assert.ok(p.crop!.height <= p.box.height * 0.3, `${tag}: the ${p.kind} callout is an inset, not a band (${Math.round(p.crop!.height)} of ${Math.round(p.box.height)}px)`)
+    assert.ok(p.callout!.bottom >= p.box.bottom - 4, `${tag}: the ${p.kind} callout sits in the bottom corner`)
+  }
+  // NO BAND OF NOTHING ABOVE THE CARD (PR #446 review): the images are as wide
+  // as the screen allows, and the height they cannot use goes to the enlarged
+  // numbers row, so the card reaches (nearly) the top of the stack.
+  const gap = m.face!.top - m.card!.top
+  assert.ok(gap <= 56, `${tag}: no band above the card (${Math.round(gap)}px)`)
+  if (m.numberRow && m.numberRow.height > 0) {
+    assert.ok(m.numberRow.height >= 52, `${tag}: the numbers row is all or nothing (${m.numberRow.height}px)`)
+    for (const c of m.numberRow.cells) assert.ok(inside(m.face!, c), `${tag}: the enlarged number is inside the card`)
   }
   if (m.panes.length === 2) assert.ok(!overlap(m.panes[0]!.box, m.panes[1]!.box), `${tag}: the two images do not overlap`)
   for (const c of m.controls) {
@@ -177,6 +217,7 @@ try {
     rec.confident = m
     assert.equal(m.progress, '1 of 4', `${tag}: progress`)
     checkFace(`${tag} confident`, m, { panes: ['capture', 'match'], captions: { capture: 'Read SVI 063/198', match: 'Card 063' } })
+    assert.ok(!m.panes[0]!.rotate, `${tag}: a capture with a read is upright, and offers no turn`)
     await shot(page, `${tag}-1-confident.png`)
 
     // ── CONFIRM ──
@@ -248,7 +289,17 @@ try {
     m = await measure(page)
     rec.noRead = m
     checkFace(`${tag} no-read`, m, { panes: ['capture', 'match'], captions: { capture: null, match: 'Card 125' } })
+    // Captured sideways and nothing read: orientation unknown, so it can be turned.
+    assert.ok(m.panes[0]!.rotate, `${tag}: an unread capture offers the turn`)
+    assert.ok(!m.panes[1]!.rotate, `${tag}: the catalog image is never turned`)
     await shot(page, `${tag}-5-no-read.png`)
+    await page.getByRole('button', { name: 'Turn your scan a quarter turn' }).click()
+    await settle(page, 200)
+    m = await measure(page)
+    rec.noReadTurned = m
+    assert.match(m.panes[0]!.turn ?? '', /rotate\(90deg\)/, `${tag}: one tap turns the capture a quarter`)
+    checkFace(`${tag} no-read turned`, m, { panes: ['capture', 'match'], captions: { capture: null, match: 'Card 125' } })
+    await shot(page, `${tag}-5b-no-read-turned.png`)
     await page.getByRole('button', { name: 'Change card' }).click()
     await page.locator('[data-picker] [role=menuitem]', { hasText: 'Flareon' }).click()
     await front(page, 'row-eevee')

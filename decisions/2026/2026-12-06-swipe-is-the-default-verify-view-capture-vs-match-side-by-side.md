@@ -53,3 +53,21 @@ numbers magnified in both "see, these are the same".
   catalog region).
 - Browser check: `tests/browser/scanVerifySwipe.mts` drives every action from
   swipe at four iPhone Safari sizes and screenshots each state.
+
+**Review round (PR #446):**
+- A card the reader picked (`namedBy: 'reader'`) is no longer renamed by a
+  late machine answer, confirmed or not (`feed.acceptsLateCorrection`). Change
+  in swipe still does not confirm; Confirm is its own step.
+- Swipe walks the feed (scan order, edited in place), never the sorted list
+  view, so a tie on the capture clock cannot reorder the walk after a rename.
+- The callout is a real inset: the number line alone, enlarged about 2x on the
+  capture (which keeps the quad's vertical slack) and 2.5-3.5x on the catalog,
+  in the corner. The images are width-bound side by side, so on a tall phone
+  the spare height shows the two numbers enlarged again, instead of a band of
+  nothing above the card.
+- Orientation: `rectify.ts` warps a card lying sideways or upside down as it
+  lies, and nothing records which. Where there is no read (a read off the number
+  rows means it was upright), the capture offers a quarter-turn control; the
+  turn applies to the image and the crop follows it (`compare.turnTransform`).
+- The image ladder resets when the row's card changes and skips a failed URL
+  once, and the direct Storage URL is requested CORS-mode, as `CardImage` does.

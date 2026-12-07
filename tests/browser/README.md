@@ -173,7 +173,11 @@ margin, tilted and soft). It opens Verify at 428×781, 428×845, 390×664 and
 390×844 (touch, DPR 2) and asserts that it opens on swipe and walks the cards in
 scan order; that the capture and the catalog image sit side by side, whole and
 apart, each with its number callout inside it, loaded, captioned with exactly
-what OCR read (nothing on a row with no read); that every control is above the
+what OCR read (nothing on a row with no read); that each callout is a real
+enlargement (at least 1.8x) in the bottom corner, no taller than 30 % of its
+image; that the card leaves no band of more than 56 px above it (on a tall
+phone the spare height holds the two numbers enlarged again); that a capture
+with no read, stored sideways, offers the quarter-turn and turns; that every control is above the
 Add bar and takes a tap; and that confirm, change (alternates and catalogue
 search), printing (an unpicked one does not confirm), quantity and remove all
 work from swipe, with the Add bar and the list agreeing afterwards. Screenshots

@@ -49,26 +49,37 @@ function cardBody(a: CardArt): string {
   if (a.era === 'vintage') {
     return `${common}
     <text x="56" y="848" font-family="Arial, sans-serif" font-size="13" fill="#333">Illus. A. Test</text>
-    <text x="${W - 70}" y="850" text-anchor="end" font-family="Arial, sans-serif" font-size="21" font-weight="700" fill="#1a1a1a">${a.number}</text>
-    <text x="${W - 42}" y="851" text-anchor="end" font-family="Arial, sans-serif" font-size="22" fill="#1a1a1a">★</text>`
+    <text x="${W - 66}" y="850" text-anchor="end" font-family="Arial, sans-serif" font-size="15" font-weight="700" fill="#1a1a1a">${a.number}</text>
+    <text x="${W - 44}" y="851" text-anchor="end" font-family="Arial, sans-serif" font-size="16" fill="#1a1a1a">★</text>`
   }
   return `${common}
     <text x="56" y="800" font-family="Arial, sans-serif" font-size="13" fill="#333">Illus. A. Test</text>
-    <rect x="44" y="822" width="24" height="28" rx="4" fill="#fff" stroke="#1a1a1a" stroke-width="2"/>
-    <text x="56" y="844" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" font-weight="700" fill="#1a1a1a">${a.mark ?? 'G'}</text>
-    <text x="76" y="844" font-family="Arial, sans-serif" font-size="20" font-weight="700" fill="#1a1a1a">${a.badge ?? ''} ${a.number}</text>
-    <circle cx="252" cy="837" r="6" fill="#1a1a1a"/>
+    <rect x="40" y="829" width="17" height="20" rx="3" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/>
+    <text x="48.5" y="844" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#1a1a1a">${a.mark ?? 'G'}</text>
+    <text x="63" y="844" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#1a1a1a">${a.badge ?? ''} ${a.number}</text>
+    <circle cx="200" cy="839" r="4.5" fill="#1a1a1a"/>
     <text x="${W - 50}" y="846" text-anchor="end" font-family="Arial, sans-serif" font-size="12" fill="#555">©2026 Fixture Co.</text>`
 }
 
-/** An SVG document: the card as a catalog image, or as a rectified capture. */
-export function cardArt(a: CardArt, kind: 'catalog' | 'capture', tiltDeg = 0): string {
+/**
+ * An SVG document: the card as a catalog image, or as a rectified capture.
+ * `sideways`: the card was lying a quarter turn anticlockwise, so rectify.ts
+ * (which assumes upright) warped it sideways into the portrait frame.
+ */
+export function cardArt(a: CardArt, kind: 'catalog' | 'capture', tiltDeg = 0, sideways = false): string {
   if (kind === 'catalog') return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${cardBody(a)}</svg>`
   const cw = 480
   const ch = 670
   const m = 0.05 / 1.1 // CAPTURE_MARGIN 5 % a side, in the output's frame
   const sx = (cw * (1 - 2 * m)) / W
   const sy = (ch * (1 - 2 * m)) / H
+  const iw = cw * (1 - 2 * m)
+  const ih = ch * (1 - 2 * m)
+  // Scale the card to the frame's swapped sides, turn it a quarter anticlockwise,
+  // and put it back in the frame.
+  const place = sideways
+    ? `translate(${cw * m + 2} ${ch * m + ih + 3}) rotate(-90) scale(${ih / W} ${iw / H})`
+    : `translate(${cw * m + 2} ${ch * m + 5}) scale(${sx} ${sy})`
   // A quad a few pixels off: the card sits a little low and turned.
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 ${cw} ${ch}">
     <defs>
@@ -77,7 +88,7 @@ export function cardArt(a: CardArt, kind: 'catalog' | 'capture', tiltDeg = 0): s
       <pattern id="wood" width="40" height="12" patternUnits="userSpaceOnUse"><rect width="40" height="12" fill="#4a3a2c"/><rect y="5" width="40" height="2" fill="#3e3024"/></pattern>
     </defs>
     <rect width="${cw}" height="${ch}" fill="url(#wood)"/>
-    <g filter="url(#soft)" transform="rotate(${tiltDeg} ${cw / 2} ${ch / 2}) translate(${cw * m + 2} ${ch * m + 5}) scale(${sx} ${sy})">${cardBody(a)}</g>
+    <g filter="url(#soft)" transform="rotate(${tiltDeg} ${cw / 2} ${ch / 2}) ${place}">${cardBody(a)}</g>
     <rect width="${cw}" height="${ch}" fill="url(#glare)"/>
   </svg>`
 }

@@ -52,10 +52,13 @@ import {
   CAPTURE_NUMBER_REGION,
   CATALOG_NUMBER_REGION,
   magnify,
+  nextTurn,
   numberCorners,
   readCaption,
   swipeQueue,
+  turnTransform,
   type NumberCorner,
+  type QuarterTurns,
   type Region,
 } from './compare'
 import { needsPrinting, type RunningOwned } from './feed'
@@ -78,16 +81,34 @@ const DEPTH_POSE: ReadonlyArray<{ transform: string; opacity: number }> = [
 const PROMOTE_MS = 280
 const LEAVE_MS = 300
 /** The widest a card gets: two card images side by side and their callouts. */
-const CARD_MAX_W = 'max-w-[440px]'
+const CARD_MAX_W = 'max-w-[520px]'
 /** The name and set rows under the images. */
 const FACE_INFO_PX = 60
 /**
- * The image row's height, against the stack box (the nearest size container):
- * what two card images need at the box's width — two halves less padding and
- * gap, over the card's aspect, plus the label row and top padding — capped at
- * what the box has left over the info rows (and the card's 2 px of border).
+ * What two card images need at the stack box's width (the nearest size
+ * container): two halves less the card's border, padding and gap, over the
+ * card's aspect, plus the label row and top padding. Side by side, two card
+ * images are WIDTH-bound on every phone: this is as tall as they can get.
  */
-const COMPARE_HEIGHT = `min(calc(100cqh - ${FACE_INFO_PX + 2}px), calc((100cqw - 20px) / 2 / ${CARD_ASPECT_RATIO} + 22px))`
+const COMPARE_FIT = `((100cqw - 16px) / 2 / ${CARD_ASPECT_RATIO} + 20px)`
+/** The image row: that, or what the box has left over the info rows. */
+const COMPARE_HEIGHT = `min(calc(100cqh - ${FACE_INFO_PX + 2}px), calc${COMPARE_FIT})`
+/**
+ * THE HEIGHT THE IMAGES CANNOT USE (PR #446 review: a tall phone left a band of
+ * nothing above the card). The images are already as wide as the screen allows,
+ * so what is left of the box goes to a row of the two numbers enlarged further,
+ * side by side — the comparison the review is for — once there is enough of it
+ * to be worth showing (ZOOM_MIN_PX; the `* 999` turns "less than that" into 0
+ * without a media query), and no more than its crops fill (`zoomHeight`), so
+ * the card never grows a band of empty face.
+ */
+const ZOOM_MIN_PX = 52
+const ZOOM_LEFT = `(100cqh - ${FACE_INFO_PX + 2}px - ${COMPARE_FIT})`
+/** The row's height for a capture crop of this aspect (the taller of the two). */
+function zoomHeight(captureAspect: number): string {
+  const fill = `((100cqw - 16px) / 2 / ${captureAspect} + 10px)`
+  return `max(0px, min(${ZOOM_LEFT}, ${fill}, max(0px, (${ZOOM_LEFT} - ${ZOOM_MIN_PX}px) * 999)))`
+}
 
 interface Leaving {
   key: number
@@ -96,6 +117,7 @@ interface Leaving {
   dir: -1 | 1
   /** Where the card was when it was let go: the drag's transform, or none. */
   from: string
+  turns: QuarterTurns
 }
 
 export function SwipeReview({
@@ -157,6 +179,12 @@ export function SwipeReview({
   const [deferredIds, setDeferredIds] = useState<Set<string>>(new Set())
   // The row the Add bar sent the reader to, brought to the front.
   const [frontId, setFrontId] = useState<string | null>(null)
+  // How far each capture has been turned to show it upright (compare.ts
+  // ORIENTATION). Local to the review: it changes what is shown, not the row.
+  const [turns, setTurns] = useState<ReadonlyMap<string, QuarterTurns>>(new Map())
+  const rotate = useCallback((id: string) => {
+    setTurns((prev) => new Map(prev).set(id, nextTurn(prev.get(id) ?? 0)))
+  }, [])
   const lastSignal = useRef(scrollSignal)
   useEffect(() => {
     if (scrollSignal === lastSignal.current) return
@@ -211,7 +239,7 @@ export function SwipeReview({
       }
       if (dir === 1 && current.matched) {
         const from = cardRef.current?.style.transform || 'none'
-        setLeaving((l) => [...l, { key: ++leaveSeq.current, entry: current, owned: owned?.get(current.id), dir, from }])
+        setLeaving((l) => [...l, { key: ++leaveSeq.current, entry: current, owned: owned?.get(current.id), dir, from, turns: turns.get(current.id) ?? 0 }])
         if (frontId === current.id) setFrontId(null)
         onConfirm(current.id)
         return
@@ -316,7 +344,7 @@ export function SwipeReview({
   }
 
   return (
-    <div data-swipe-review className="flex min-h-0 flex-1 flex-col gap-[8px] overflow-hidden px-[12px] pb-[8px] pt-[8px]">
+    <div data-swipe-review className="flex min-h-0 flex-1 flex-col gap-[8px] overflow-hidden px-[8px] pb-[8px] pt-[8px]">
       <div className="flex items-center justify-center gap-[8px]">
         <div className="h-[4px] w-full max-w-[220px] overflow-hidden rounded-full bg-surface-tertiary">
           <div
@@ -353,12 +381,20 @@ export function SwipeReview({
               // swipe never got past a few pixels with a mouse.
               onDragStart={(ev) => ev.preventDefault()}
               aria-hidden={!front || undefined}
-              className={`absolute inset-0 mx-auto flex ${CARD_MAX_W} flex-col justify-end select-none ${front ? 'touch-none' : 'pointer-events-none'}`}
+              className={`absolute inset-0 mx-auto flex ${CARD_MAX_W} flex-col justify-center select-none ${front ? 'touch-none' : 'pointer-events-none'}`}
               // The card's size is worked out against this box (SwipeCardFace).
               style={{ ...DEPTH_POSE[depth], zIndex: STACK_DEPTH - depth, willChange: 'transform', containerType: 'size' }}
             >
               <div className="relative w-full">
-                <SwipeCardFace entry={e} owned={owned?.get(e.id)} onOpenDetail={front ? onOpenDetail : undefined} />
+                <SwipeCardFace
+                  entry={e}
+                  owned={owned?.get(e.id)}
+                  turns={turns.get(e.id) ?? 0}
+                  onOpenDetail={front ? onOpenDetail : undefined}
+                  // Only where nothing says which way up it is: a read off the
+                  // number's rows means the card was upright.
+                  onRotate={front && !e.read ? () => rotate(e.id) : undefined}
+                />
                 {front && (
                   <>
                     <div
@@ -379,6 +415,7 @@ export function SwipeReview({
               {front && phase === 'picking' && (
                 <SwipePicker
                   entry={e}
+                  turns={turns.get(e.id) ?? 0}
                   onPick={(m) => {
                     setPicking(null)
                     onCorrect(e.id, m)
@@ -520,10 +557,10 @@ function LeavingCard({ item, onDone }: { item: Leaving; onDone: () => void }) {
       ref={ref}
       aria-hidden
       data-swipe-card="leaving"
-      className={`pointer-events-none absolute inset-0 mx-auto flex ${CARD_MAX_W} flex-col justify-end`}
+      className={`pointer-events-none absolute inset-0 mx-auto flex ${CARD_MAX_W} flex-col justify-center`}
       style={{ transform: item.from, zIndex: STACK_DEPTH + 1, containerType: 'size' }}
     >
-      <SwipeCardFace entry={item.entry} owned={item.owned} />
+      <SwipeCardFace entry={item.entry} owned={item.owned} turns={item.turns} />
     </div>
   )
 }
@@ -532,13 +569,19 @@ function LeavingCard({ item, onDone }: { item: Leaving; onDone: () => void }) {
 function SwipeCardFace({
   entry,
   owned: running,
+  turns = 0,
   onOpenDetail,
+  onRotate,
 }: {
   entry: FeedEntry
   /** feed.ts runningOwned's entry for this row: earlier copies in this scan counted. */
   owned?: RunningOwned
+  /** Quarter turns to show the capture upright (compare.ts ORIENTATION). */
+  turns?: QuarterTurns
   /** Only the front card opens the detail; the cards behind and a leaving one don't. */
   onOpenDetail?: (cardId: string) => void
+  /** Offered where the capture's orientation is not known (no read). */
+  onRotate?: () => void
 }) {
   const selectedVariant = entry.variants.find((v) => v.variantId === entry.variantId)
   const owned = running?.before ?? selectedVariant?.ownedQuantity ?? 0
@@ -549,6 +592,21 @@ function SwipeCardFace({
   // A still-open question has no named card to show; the read the race saw is
   // the evidence it can offer instead (the list's hint chip, same words).
   const hint = !entry.matched ? ocrHintLabel(entry.identity?.read ?? null) : null
+  const capture: PaneImage = {
+    srcs: [{ url: entry.capturePreviewUrl }],
+    region: CAPTURE_NUMBER_REGION[corners.capture],
+    turns,
+  }
+  const match: PaneImage | null =
+    entry.matched && entry.images
+      ? {
+          // CardImage's ladder: the direct Storage URL first, CORS-mode so the
+          // service worker can cache a real response (sw.ts), then the proxy.
+          srcs: [{ url: directArtUrl(entry.images.high), cors: true }, { url: entry.images.high }, { url: entry.images.low }],
+          region: CATALOG_NUMBER_REGION[corners.catalog],
+          turns: 0,
+        }
+      : null
 
   return (
     <div className="flex w-full flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-secondary shadow-elevated">
@@ -556,21 +614,20 @@ function SwipeCardFace({
           stack leaves room for under the info rows (FACE_INFO_PX): the card is
           never taller than its images, so no band of empty card sits between
           the pictures and their name. */}
-      <div data-swipe-compare className="flex gap-[6px] px-[6px] pt-[6px]" style={{ height: COMPARE_HEIGHT }}>
+      <div data-swipe-compare className="flex shrink-0 gap-[6px] px-[4px] pt-[4px]" style={{ height: COMPARE_HEIGHT }}>
         <ComparePane
           kind="capture"
           label="Your scan"
-          srcs={[entry.capturePreviewUrl]}
-          region={CAPTURE_NUMBER_REGION[corners.capture]}
+          image={capture}
           corner={corners.capture}
           caption={caption ? `Read ${caption}` : null}
+          onRotate={onRotate}
         />
-        {entry.matched && entry.images ? (
+        {match ? (
           <ComparePane
             kind="match"
             label="Match"
-            srcs={[directArtUrl(entry.images.high), entry.images.high, entry.images.low]}
-            region={CATALOG_NUMBER_REGION[corners.catalog]}
+            image={match}
             corner={corners.catalog}
             caption={`Card ${entry.number}`}
             onOpen={onOpenDetail && entry.cardId ? () => onOpenDetail(entry.cardId!) : undefined}
@@ -579,6 +636,7 @@ function SwipeCardFace({
           <EmptyMatchPane text={entry.open ? `Which ${entry.open.label}?` : 'No match yet'} />
         )}
       </div>
+      <NumberZoomRow capture={capture} match={match} />
       <div className="flex shrink-0 flex-col justify-center gap-[2px] px-[12px]" style={{ height: FACE_INFO_PX }}>
         <div className="flex items-center gap-[8px]">
           <span className="min-w-0 flex-1 truncate font-display text-[17px] font-semibold leading-[22px] text-text-primary">
@@ -620,32 +678,75 @@ function SwipeCardFace({
   )
 }
 
+/** One image of the comparison: its fallback ladder, where its number is, and its turn. */
+interface PaneImage {
+  /** Tried in order; `cors` marks the direct Storage URL (CardImage's rule). */
+  srcs: { url: string | null; cors?: boolean }[]
+  region: Region
+  turns: QuarterTurns
+}
+
+/**
+ * THE FALLBACK LADDER, ONCE PER IMAGE (PR #446 review). The step belongs to the
+ * list it indexes: a row renamed to another card starts the new card's list
+ * from the top, not where the old card's failures left off. And the pane's
+ * image and its callout share it, so the one failed URL is skipped ONCE however
+ * many of them report it.
+ */
+function useImageLadder(srcs: PaneImage['srcs']) {
+  const list = srcs.filter((s): s is { url: string; cors?: boolean } => !!s.url)
+  const key = list.map((s) => s.url).join('\n')
+  const [fail, setFail] = useState<{ key: string; step: number }>({ key, step: 0 })
+  const step = fail.key === key ? fail.step : 0
+  const current = list[step] ?? null
+  const onError = useCallback(
+    (failed: string) =>
+      setFail((prev) => {
+        const at = prev.key === key ? prev.step : 0
+        return list[at]?.url === failed ? { key, step: at + 1 } : prev
+      }),
+    // `list` is derived from `key`.
+    [key],
+  )
+  return { current, onError }
+}
+
+/** The attributes every <img> of one ladder step carries. */
+function ladderImg(current: { url: string; cors?: boolean }, onError: (failed: string) => void) {
+  return {
+    src: current.url,
+    // Only the direct URL is CORS-mode, as in CardImage: the proxy step is
+    // same-origin, and a no-cors response is what the art cache must not keep.
+    ...(current.cors ? { crossOrigin: 'anonymous' as const } : {}),
+    onError: () => onError(current.url),
+    draggable: false,
+  }
+}
+
 /**
  * One side of the comparison: a card-shaped image, as large as its half of the
  * card allows (sized by container units, so it fits whichever of width and
- * height runs out first), its label, and the magnified number callout in the
+ * height runs out first), its label, and the magnified number inset in the
  * corner the number is printed in.
  */
 function ComparePane({
   kind,
   label,
-  srcs,
-  region,
+  image,
   corner,
   caption,
   onOpen,
+  onRotate,
 }: {
   kind: 'capture' | 'match'
   label: string
-  srcs: (string | null)[]
-  region: Region
+  image: PaneImage
   corner: NumberCorner
   caption: string | null
   onOpen?: () => void
+  onRotate?: () => void
 }) {
-  const [step, setStep] = useState(0)
-  const list = srcs.filter((s): s is string => !!s)
-  const src = list[step] ?? null
+  const { current, onError } = useImageLadder(image.srcs)
   const fit: CSSProperties = {
     width: `min(100cqw, calc(100cqh * ${CARD_ASPECT_RATIO}))`,
     aspectRatio: CARD_ASPECT_RATIO_CSS,
@@ -660,62 +761,137 @@ function ComparePane({
           style={fit}
           onClick={onOpen}
         >
-          {src && (
+          {current && (
             <img
-              src={src}
+              {...ladderImg(current, onError)}
               alt={kind === 'capture' ? 'Your scan' : label}
-              draggable={false}
-              onError={() => setStep((s) => s + 1)}
               className="absolute inset-0 h-full w-full object-cover"
+              style={{ transform: turnTransform(image.turns, CARD_ASPECT_RATIO) }}
             />
           )}
-          {src && <NumberCallout src={src} region={region} corner={corner} caption={caption} kind={kind} onError={() => setStep((s) => s + 1)} />}
+          {current && <NumberCallout current={current} onError={onError} image={image} corner={corner} caption={caption} kind={kind} />}
+          {onRotate && (
+            <button
+              type="button"
+              data-rotate-capture
+              aria-label="Turn your scan a quarter turn"
+              onClick={(ev) => {
+                ev.stopPropagation()
+                onRotate()
+              }}
+              onPointerDown={(ev) => ev.stopPropagation()}
+              className="absolute right-[4px] top-[4px] z-10 flex h-[32px] w-[32px] items-center justify-center rounded-full bg-black/60 text-white"
+            >
+              <Icon name="rotate" size={16} />
+            </button>
+          )}
         </div>
       </div>
     </div>
   )
 }
 
-/** The magnifier: `region` of the image, drawn across most of the pane's width. */
+/**
+ * The crop of `image.region` out of the image as SHOWN (turned upright), filling
+ * the box it is put in. The magnify box is sized as the whole upright image and
+ * the <img> carries the pane's own turn inside it, so the crop follows the card
+ * whichever way up it was captured.
+ */
+function NumberCrop({
+  current,
+  onError,
+  image,
+  className = '',
+  style,
+}: {
+  current: { url: string; cors?: boolean }
+  onError: (failed: string) => void
+  image: PaneImage
+  className?: string
+  style?: CSSProperties
+}) {
+  const m = magnify(image.region, CARD_ASPECT_RATIO)
+  return (
+    <div className={`relative overflow-hidden ${className}`} style={{ aspectRatio: String(m.boxAspect), ...style }}>
+      <div className="absolute" style={{ width: `${m.width}%`, height: `${m.height}%`, left: `${m.left}%`, top: `${m.top}%` }}>
+        <img
+          {...ladderImg(current, onError)}
+          alt=""
+          className="absolute inset-0 h-full w-full object-cover"
+          style={{ maxWidth: 'none', transform: turnTransform(image.turns, CARD_ASPECT_RATIO) }}
+        />
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The magnifier inset: the number's crop, enlarged about two times, in the
+ * bottom corner it is printed in (PR #446 review: not a box over the card's
+ * bottom third). The caption says what was read, or which number the match is.
+ */
 function NumberCallout({
-  src,
-  region,
+  current,
+  onError,
+  image,
   corner,
   caption,
   kind,
-  onError,
-  inline = false,
 }: {
-  src: string
-  region: Region
+  current: { url: string; cors?: boolean }
+  onError: (failed: string) => void
+  image: PaneImage
   corner: NumberCorner
   caption: string | null
   kind: 'capture' | 'match'
-  onError: () => void
-  /** In the flow (the picker's evidence row) rather than over its image's corner. */
-  inline?: boolean
 }) {
-  const m = magnify(region, CARD_ASPECT_RATIO)
   return (
     <div
-      data-callout={inline ? undefined : kind}
-      className={`${inline ? 'relative w-full' : `absolute bottom-[4px] ${corner === 'left' ? 'left-[4px]' : 'right-[4px]'} w-[calc(100%-8px)]`} overflow-hidden rounded-[7px] border-2 border-action-primary bg-black shadow-elevated`}
+      data-callout={kind}
+      className={`absolute bottom-[3px] ${corner === 'left' ? 'left-[3px]' : 'right-[3px]'} ${kind === 'capture' ? 'w-[76%]' : 'w-[88%]'} overflow-hidden rounded-[7px] border-2 border-action-primary bg-black shadow-elevated`}
     >
-      <div className="relative w-full overflow-hidden" style={{ aspectRatio: String(m.boxAspect) }}>
-        <img
-          src={src}
-          alt=""
-          draggable={false}
-          onError={onError}
-          className="absolute"
-          style={{ width: `${m.width}%`, height: `${m.height}%`, left: `${m.left}%`, top: `${m.top}%`, maxWidth: 'none' }}
-        />
-      </div>
+      <NumberCrop current={current} onError={onError} image={image} className="w-full" />
       {caption && (
         <div className="truncate bg-surface-primary px-[5px] py-[1px] text-center text-[11px] font-bold tabular-nums leading-[15px] text-text-primary">
           {caption}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * The height the images cannot use (`zoomHeight`): the two numbers again, as
+ * large as that row lets them be, each under its own image. Nothing at all
+ * where there is no room for it.
+ */
+function NumberZoomRow({ capture, match }: { capture: PaneImage; match: PaneImage | null }) {
+  const height = zoomHeight(magnify(capture.region, CARD_ASPECT_RATIO).boxAspect)
+  return (
+    <div data-number-zoom className="flex shrink-0 gap-[6px] overflow-hidden px-[4px]" style={{ height }}>
+      <ZoomCell kind="capture" image={capture} />
+      {match ? <ZoomCell kind="match" image={match} /> : <div className="flex-1" />}
+    </div>
+  )
+}
+
+function ZoomCell({ kind, image }: { kind: 'capture' | 'match'; image: PaneImage }) {
+  const { current, onError } = useImageLadder(image.srcs)
+  const m = magnify(image.region, CARD_ASPECT_RATIO)
+  return (
+    <div data-zoom={kind} className="relative min-w-0 flex-1 py-[5px]">
+      <div className="relative h-full w-full" style={{ containerType: 'size' }}>
+        {current && (
+          // The border is the wrapper's, so the crop's own box keeps its exact
+          // aspect (a border inside it would squash the image it positions).
+          <div
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[7px] border-2 border-action-primary bg-black"
+            style={{ width: `min(100cqw, calc((100cqh - 4px) * ${m.boxAspect} + 4px))` }}
+          >
+            <NumberCrop current={current} onError={onError} image={image} className="w-full" />
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -836,6 +1012,7 @@ function PrintingAndQuantity({
  */
 function SwipePicker({
   entry,
+  turns,
   onPick,
   onClose,
   onSkip,
@@ -843,6 +1020,7 @@ function SwipePicker({
   onOpenReject,
 }: {
   entry: FeedEntry
+  turns: QuarterTurns
   onPick: (m: ScanMatch) => void
   onClose: () => void
   onSkip: () => void
@@ -869,15 +1047,22 @@ function SwipePicker({
       // number, beside the read, so a candidate can be checked against both.
       hint={
         <div data-picker-evidence className="mx-[6px] mb-[4px] flex items-center gap-[8px]">
-          <img
-            src={entry.capturePreviewUrl}
-            alt="Your scan"
-            draggable={false}
-            className="w-[40px] shrink-0 rounded-[5px] object-cover"
-            style={{ aspectRatio: CARD_ASPECT_RATIO_CSS }}
-          />
-          <div className="w-[132px] shrink-0">
-            <NumberCallout inline src={entry.capturePreviewUrl} region={CAPTURE_NUMBER_REGION[corner]} corner={corner} caption={null} kind="capture" onError={() => {}} />
+          <div className="relative w-[40px] shrink-0 overflow-hidden rounded-[5px]" style={{ aspectRatio: CARD_ASPECT_RATIO_CSS }}>
+            <img
+              src={entry.capturePreviewUrl}
+              alt="Your scan"
+              draggable={false}
+              className="absolute inset-0 h-full w-full object-cover"
+              style={{ transform: turnTransform(turns, CARD_ASPECT_RATIO) }}
+            />
+          </div>
+          <div className="w-[132px] shrink-0 overflow-hidden rounded-[7px] border-2 border-action-primary bg-black">
+            <NumberCrop
+              current={{ url: entry.capturePreviewUrl }}
+              onError={() => {}}
+              image={{ srcs: [{ url: entry.capturePreviewUrl }], region: CAPTURE_NUMBER_REGION[corner], turns }}
+              className="w-full"
+            />
           </div>
           {chip && (
             <span className="min-w-0 truncate rounded-full bg-surface-tertiary px-[8px] py-[3px] text-[11px] font-semibold text-text-secondary">{chip}</span>

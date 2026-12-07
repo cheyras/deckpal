@@ -34,7 +34,7 @@ const catalog = (a: CardArt) => {
   const url = svg(cardArt(a, 'catalog'))
   return { low: url, high: url }
 }
-const capture = (a: CardArt, tilt: number) => svg(cardArt(a, 'capture', tilt))
+const capture = (a: CardArt, tilt: number, sideways = false) => svg(cardArt(a, 'capture', tilt, sideways))
 
 // Variant ids are unique across the catalog, as they are in production
 // (feed.runningOwned counts copies of a printing by its id).
@@ -82,7 +82,8 @@ const seedFeed: FeedEntry[] = [
   {
     ...base('row-eevee', 4000),
     cardId: 'swsh1-125', matched: true, name: 'Eevee', setName: 'Sword & Shield', setId: 'swsh1', number: '125', rarity: 'Common',
-    images: catalog(EEVEE), capturePreviewUrl: capture(EEVEE, -0.6),
+    images: catalog(EEVEE), // Captured lying sideways, and nothing read: the reader turns it upright.
+    capturePreviewUrl: capture(EEVEE, -0.6, true),
     read: null,
     confidence: 0.94, distance: 5, namedBy: 'phash', variantId: 50, variants: variants(50, 'Normal', 'Reverse Holofoil'), printingPicked: true,
     alternates: [candidate('swsh1-26', FLAREON, 'swsh1', 'Sword & Shield', '026')],

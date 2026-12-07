@@ -11,14 +11,20 @@ import {
   cardToCapture,
   contains,
   magnify,
+  nextTurn,
   numberCornerForSet,
   numberCorners,
   readCaption,
   rowRead,
   swipeOrder,
   swipeQueue,
+  turnTransform,
+  turnedToSource,
+  type QuarterTurns,
   type Region,
 } from '../compare'
+import { resolveRow } from '../feed'
+import type { FeedEntry } from '../types'
 import { ROIS } from '../../ocr/rois'
 import { CAPTURE_MARGIN } from '../../engine/rectify'
 import type { OcrRead } from '../../ocr/pipeline'
@@ -146,4 +152,81 @@ test('swipeQueue: unconfirmed, not put off, in scan order; a requested card firs
   // A request for a confirmed or missing card changes nothing.
   assert.deepEqual(swipeQueue(rows, new Set(), 'b').map((r) => r.id), ['a', 'c', 'd'])
   assert.deepEqual(swipeQueue(rows, new Set(), 'zz').map((r) => r.id), ['a', 'c', 'd'])
+})
+
+test('swipeQueue over the feed: a correction does not move the card on a tied clock', () => {
+  // Two captures with the same timestamp, in arrival order. The reader corrects
+  // the first; it must stay in front (its printing is still to pick).
+  const base = { capturedAt: 1000, verified: false } as const
+  const feed = [
+    { ...base, id: 'cap-1', name: 'Zubat', cardId: 'sv1-1' },
+    { ...base, id: 'cap-2', name: 'Abra', cardId: 'sv1-2' },
+  ] as unknown as FeedEntry[]
+  const renamed = resolveRow(feed, 'cap-1', {
+    cardId: 'sv1-9',
+    name: 'Zapdos',
+    number: '9',
+    setId: 'sv1',
+    setName: 'Set',
+    rarity: null,
+    images: null,
+    distance: 0,
+    confidence: 1,
+  } as never)
+  assert.deepEqual(swipeQueue(renamed, new Set()).map((r) => r.id), ['cap-1', 'cap-2'])
+  // What handing it a name-sorted view did: the tie went to the view's order.
+  const byName = [...renamed].sort((a, b) => a.name.localeCompare(b.name))
+  assert.deepEqual(swipeQueue(byName, new Set()).map((r) => r.id), ['cap-2', 'cap-1'])
+})
+
+test('nextTurn cycles through the four quarter turns', () => {
+  assert.deepEqual([0, 1, 2, 3].map((t) => nextTurn(t as QuarterTurns)), [1, 2, 3, 0])
+})
+
+/** Apply `turnTransform` to a source point the way CSS does: about the centre,
+ *  scale first, then rotate (y down, positive angles clockwise). Returns where
+ *  it is shown, in fractions of the box. */
+function applyTurn(x: number, y: number, turns: QuarterTurns, aspect: number): { u: number; v: number } {
+  const W = aspect
+  const H = 1
+  let X = (x - 0.5) * W
+  let Y = (y - 0.5) * H
+  const t = turnTransform(turns, aspect)
+  if (!t) return { u: x, v: y }
+  const scale = /scale\(([^,]+), ([^)]+)\)/.exec(t)
+  if (scale) {
+    X *= Number(scale[1])
+    Y *= Number(scale[2])
+  }
+  const deg = Number(/rotate\((\d+)deg\)/.exec(t)![1])
+  const r = (deg * Math.PI) / 180
+  const Xr = X * Math.cos(r) - Y * Math.sin(r)
+  const Yr = X * Math.sin(r) + Y * Math.cos(r)
+  return { u: Xr / W + 0.5, v: Yr / H + 0.5 }
+}
+
+test('turnTransform shows the capture turned, and turnedToSource is its inverse', () => {
+  const aspect = 0.716
+  assert.equal(turnTransform(0, aspect), undefined)
+  for (const turns of [1, 2, 3] as QuarterTurns[]) {
+    for (const [x, y] of [
+      [0.1, 0.9],
+      [0.5, 0.5],
+      [0.8, 0.2],
+      [0, 1],
+    ] as const) {
+      const shown = applyTurn(x, y, turns, aspect)
+      // The box is filled exactly: a corner of the image lands on a corner.
+      assert.ok(shown.u > -1e-9 && shown.u < 1 + 1e-9 && shown.v > -1e-9 && shown.v < 1 + 1e-9, `${turns}: ${JSON.stringify(shown)}`)
+      const back = turnedToSource(shown.u, shown.v, turns)
+      near(back.x, x, 1e-9)
+      near(back.y, y, 1e-9)
+    }
+  }
+  // A card lying a quarter turn anticlockwise in its capture has its bottom-left
+  // number at the capture's bottom-RIGHT; one clockwise turn brings it to the
+  // shown bottom-left, where the callout crops.
+  const src = turnedToSource(0.1, 0.95, 1)
+  near(src.x, 0.95)
+  near(src.y, 0.9)
 })
