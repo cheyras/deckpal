@@ -80,6 +80,11 @@ export type Block = {
 export type ScreenSpec = { title: string; blocks: Block[] }
 
 /** Semantic tones, mapped to tokens the design system actually defines. */
+// A screen's card grid is three or four across the chat panel: ~110 px on a
+// phone, ~90 px in the desktop panel. Real numbers so the srcset is chosen for
+// the card's actual size (at 1x that is the 150 px `mini`).
+const DECKE_GRID_SIZES = '(min-width: 1068px) 90px, 30vw'
+
 const TONE: Record<string, string> = {
   neutral: 'text-text-primary',
   good: 'text-action-primary',
@@ -604,7 +609,7 @@ function DeckSection({ section, cardLimit }: { section: NonNullable<Block['secti
           const mark = ownershipMark(card.owned, card.quantity)
           return (
             <li key={card.id} className={`relative ${mark.kind === 'missing' ? 'opacity-55' : ''}`}>
-              {found ? <CardImage low={found.front} high={found.frontLarge ?? found.front} alt={card.name} radius={6} /> : (
+              {found ? <CardImage low={found.front} high={found.frontLarge ?? found.front} alt={card.name} radius={6} sizes={DECKE_GRID_SIZES} /> : (
                 <div className="flex w-full items-center justify-center rounded-md bg-surface-secondary p-[6px] text-center" style={{ aspectRatio: CARD_ASPECT_RATIO_CSS }}>
                   <span className="text-[10px] leading-[14px] text-text-body">{card.name}</span>
                 </div>
@@ -678,6 +683,7 @@ function CardGrid({
                   high={found.frontLarge ?? found.front}
                   alt={found.name ?? id}
                   radius={6}
+                  sizes={DECKE_GRID_SIZES}
                 />
               ) : (
                 <div

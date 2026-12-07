@@ -2819,9 +2819,46 @@ export class DeckE {
       this.raf = requestAnimationFrame(tick)
       // Clamp dt so a backgrounded tab cannot hand the integrators a huge step.
       const dt = Math.min(this.clock.getDelta(), 0.1)
+      if (this.dormant()) {
+        // Settled at nothing. The attribute is still answered here, because the
+        // frame that drew the exit read it before the tween reached 0.
+        this.markPresence()
+        return
+      }
       this.frame(dt)
     }
     this.raf = requestAnimationFrame(tick)
+  }
+
+  /**
+   * Nothing to draw and nothing in motion: scaled to nothing (the state the host
+   * warms him into on every page, `setEntryScale(0)`), with no entrance, flight,
+   * leg or station change pending. A frame then draws a third of a pixel.
+   *
+   * MEASURED, which is why this exists (2026-12-06 perf pass): warmed at idle on
+   * a set page, the loop ran a ~135 ms long task every ~140 ms on a 4x-throttled
+   * phone profile — the main thread fully spent on an invisible character, for as
+   * long as the page stayed open, starving image decode and scroll. Skipping the
+   * frame keeps the rAF alive (a no-op callback), so anything that brings him
+   * back — `playEntry`, a flight, a station — draws on the very next frame.
+   *
+   * Dormant also needs the canvas to SHOW nothing: `setEntryScale(0)` and an
+   * instant `playEntry({ to: 0 })` change only `entryNow`, and the rig takes its
+   * scale in `frame()`. So until a drawn frame has applied the current scale
+   * (`drawnEntry`), one more frame runs, or the last full-size pose would stay
+   * on screen (Astra, PR #445).
+   */
+  private drawnEntry: number | null = null
+
+  private dormant(): boolean {
+    return (
+      this.entryNow <= 0.01 &&
+      this.drawnEntry === this.entryNow &&
+      this.entryTween === null &&
+      this.flightScale === null &&
+      this.legQueue.length === 0 &&
+      !this.stationDirty
+    )
   }
 
   /**
@@ -2880,7 +2917,10 @@ export class DeckE {
       }
       this.elapsed += dt
       this.update(dt)
-      if (draw) this.stage.renderer.render(this.stage.scene, this.stage.camera)
+      if (draw) {
+        this.stage.renderer.render(this.stage.scene, this.stage.camera)
+        this.drawnEntry = this.entryNow
+      }
       // The beacon's window, drawn into the same canvas over the chip. Second
       // pass, same context — see `Stage.renderInset`.
       if (draw && this.beacon) {

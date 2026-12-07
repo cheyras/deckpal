@@ -238,6 +238,7 @@ function RowThumb({ row, art, faded }: { row: PreviewRow; art: CardArtMap; faded
           high={found.frontLarge ?? found.front}
           alt=""
           radius={4}
+          sizes="44px"
         />
       ) : (
         <div

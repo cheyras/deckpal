@@ -14,7 +14,7 @@ function Thumb({ item, art, compact = false }: { item: CardItem; art: CardArtMap
     <li className={compact ? 'relative w-[42px] shrink-0' : 'flex min-w-0 items-center gap-[8px]'}>
       <div className={compact ? 'w-[42px]' : 'w-[36px] shrink-0'}>
         {found ? (
-          <CardImage low={found.front} high={found.frontLarge ?? found.front} alt={name} radius={4} />
+          <CardImage low={found.front} high={found.frontLarge ?? found.front} alt={name} radius={4} sizes={compact ? '42px' : '36px'} />
         ) : (
           <div className="flex w-full items-center justify-center rounded-[4px] border border-dashed border-border-default bg-surface-primary" style={{ aspectRatio: CARD_ASPECT_RATIO_CSS }} role="img" aria-label={name}>
             <span className="px-[2px] text-center text-[8px] leading-[10px] text-text-muted">{name}</span>

@@ -55,7 +55,7 @@ export function DryRunList({ items, art }: { items: DryRunItem[]; art: CardArtMa
           <li key={i} className="flex items-center gap-[10px]">
             <div className="w-[28px] shrink-0" aria-hidden="true">
               {found ? (
-                <CardImage low={found.front} high={found.frontLarge ?? found.front} alt="" radius={3} />
+                <CardImage low={found.front} high={found.frontLarge ?? found.front} alt="" radius={3} sizes="28px" />
               ) : (
                 <div
                   className="w-full rounded-[3px] border border-dashed border-border-default bg-surface-primary"

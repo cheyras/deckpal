@@ -555,7 +555,7 @@ function CorrectionPanel({
             }`}
           >
             <div className="w-[34px] shrink-0">
-              <CardImage low={m.images.low} high={m.images.high} alt="" radius={4} />
+              <CardImage low={m.images.low} high={m.images.high} alt="" radius={4} sizes="34px" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-bold text-text-primary">{m.name}</div>
