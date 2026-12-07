@@ -74,7 +74,7 @@ try {
   })
   for (const id of ['cap-a', 'cap-b', 'cap-c']) await land(page, id, 'Oricorio ex', 10, 500)
   await wait(400)
-  const youllHave = async () => (await page.locator('text=You\'ll have').first().locator('xpath=..').innerText()).replace(/\s+/g, ' ')
+  const youllHave = async () => (await page.locator('[data-swipe-card="front"]').innerText()).replace(/\s+/g, ' ')
   const firstCopy = await youllHave()
   assert.match(firstCopy, /0 \+ 1 → 1/, firstCopy)
   await page.screenshot({ path: path.join(outputDir, '2-copy-1.png') })
@@ -88,7 +88,7 @@ try {
       const t0 = performance.now()
       const tick = () => {
         if (!window.sampling) return
-        const cards = [...document.querySelectorAll('[class*="max-w-[300px]"]')].filter((e) => e.parentElement && e.parentElement.classList.contains('relative'))
+        const cards = [...document.querySelectorAll('[data-swipe-card]')]
         window.samples.push({ t: Math.round(performance.now() - t0), cards: cards.map((e) => {
           const r = e.getBoundingClientRect()
           return { x: Math.round(r.left), op: Number(getComputedStyle(e).opacity).toFixed(2), z: getComputedStyle(e).zIndex, hidden: e.getAttribute('aria-hidden') }
@@ -99,7 +99,7 @@ try {
     })()`)
     if (how === 'button') await page.getByRole('button', { name: 'Confirm card' }).click()
     else {
-      const box = (await page.locator('[class*="touch-none"][class*="max-w-[300px]"]').first().boundingBox())!
+      const box = (await page.locator('[data-swipe-card="front"]').first().boundingBox())!
       const y = box.y + box.height / 2
       await page.mouse.move(box.x + box.width / 2, y)
       await page.mouse.down()

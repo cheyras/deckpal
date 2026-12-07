@@ -5,6 +5,7 @@
 // definition of the engine boundary to keep in step with.
 import type { ScanCandidate } from '../../lib/api'
 import type { IdentityState } from './identity'
+import type { RowRead } from './compare'
 
 /**
  * One printing a card can be. The shape is identical to
@@ -129,6 +130,17 @@ export interface FeedEntry {
    * which is what `FeedEntryCard` draws the amber marker off.
    */
   identity: IdentityState | null
+  /**
+   * WHAT OCR READ OFF THIS CAPTURE, KEPT AFTER THE ROW IS NAMED (2026-12-06).
+   *
+   * `identity` goes the moment a row is named, and with it the read. Swipe
+   * review's magnified number callout (compare.ts) shows the printed key the
+   * scanner read next to the crop it read it from, on named rows too, so the
+   * row keeps this much of it: the badge, the number, and whether it came off
+   * the bottom-right corner. Never the name. Null or absent when nothing
+   * printed was read (a row the picture hash named before any read landed).
+   */
+  read?: RowRead | null
   /** The PHASH opinion, and only ever that. `distance: -1` means there isn't
    *  one — an unmatched capture, or a row the ladder named (printed key or
    *  picture), on which the hash's distance is a bystander's and is not shown

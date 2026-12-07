@@ -45,6 +45,8 @@ export const durations = {
   'scan-layout-proof': 45,
   // Measured ~41s locally: a Vite fixture, Chromium at 390, 428 (two heights) with touch and 1280.
   'scan-picker-search-proof': 50,
+  // Estimated from local runs: a Vite fixture of the real /scan, four phone sizes, every swipe action.
+  'scan-verify-swipe-proof': 90,
   'list-table-virtualization': 8,
   'profile-owned-cards': 30,
   // Estimated from local runs (build + Chromium 70s + WebKit 9s, drawing off).
