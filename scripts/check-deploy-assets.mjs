@@ -33,7 +33,11 @@ export async function checkDeployAssets(dist) {
     }
     const marketing = (await run('git', ['ls-files', 'apps/web/public/marketing/*.webp'])).trim().split('\n').filter(Boolean)
     const character = (await run('git', ['ls-files', 'apps/web/public/models/decke/*.webp'])).trim().split('\n').filter(Boolean)
+    // The generated deck-box art: imported by a Vite glob, so a missing file is
+    // not a build error, just a plain box in production (2026-12-06).
+    const deckArt = (await run('git', ['ls-files', 'apps/web/src/components/deckArt/art/*.webp'])).trim().split('\n').filter(Boolean)
     assert.ok(marketing.length && character.length, 'Existing marketing and character controls must be tracked')
+    assert.ok(deckArt.length >= 100, 'Expected the generated deck-box art to be tracked, found ' + deckArt.length)
     for (const ignoreFile of ['.gitignore', '.vercelignore']) {
       const source = fs.readFileSync(path.join(ROOT, ignoreFile), 'utf8')
       fs.writeFileSync(path.join(matcher, '.gitignore'), source)
@@ -51,7 +55,7 @@ export async function checkDeployAssets(dist) {
         fs.writeFileSync(path.join(matcher, '.gitignore'), source)
         results.push({ case: 'upload-exception', ignoreFile, asset: rel, removedExceptionRejected: true })
       }
-      for (const rel of [...marketing, ...character]) assert.equal(ignored(rel), false, ignoreFile + ' excludes shipped control ' + rel)
+      for (const rel of [...marketing, ...character, ...deckArt]) assert.equal(ignored(rel), false, ignoreFile + ' excludes shipped control ' + rel)
       for (const rel of ['apps/web/public/brand/unrelated-cache.webp', 'cache/probe.webp', 'assets/probe.webp',
         'apps/web/public/set-logos/nested/probe.webp', 'apps/web/public/set-logos-old/probe.webp'])
         assert.equal(ignored(rel), true, ignoreFile + ' unexpectedly includes cache ' + rel)

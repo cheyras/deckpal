@@ -2,7 +2,7 @@
 //
 // A spec is ~400 bytes of JSON, and deriving one costs a deck-detail request
 // plus up to FACTS_FOR_TOP card lookups. Caching it by (deck id, version,
-// updated-at, card count, DERIVE_VERSION) means a deck pays that once per
+// updated-at, card count, name, DERIVE_VERSION) means a deck pays that once per
 // device and then renders its art synchronously on every later visit — the
 // first paint of /decks is the finished art, not a placeholder.
 //
@@ -11,7 +11,7 @@
 // Every access is guarded: private mode, a full quota or a disabled store all
 // degrade to "derive it again", never to an error.
 
-import { DERIVE_VERSION, type DeckArtSpec } from './derive'
+import { DERIVE_VERSION, hashString, type DeckArtSpec } from './derive'
 
 const STORAGE_KEY = 'deckpal:deck-art'
 
@@ -24,8 +24,9 @@ let mem: Map<string, Entry> | null = null
 let writeTimer: ReturnType<typeof setTimeout> | null = null
 
 /** The state a spec was derived from. Any change re-derives it. */
-export function artKey(deck: { version: number; updatedAt: string; totalCount: number }): string {
-  return `${DERIVE_VERSION}|${deck.version}|${deck.updatedAt}|${deck.totalCount}`
+export function artKey(deck: { version: number; updatedAt: string; totalCount: number; name?: string }): string {
+  // The name too: it decides which Pokémon are featured (derive.ts pickFeatured).
+  return `${DERIVE_VERSION}|${deck.version}|${deck.updatedAt}|${deck.totalCount}|${hashString(deck.name ?? '').toString(36)}`
 }
 
 function storage(): Storage | null {

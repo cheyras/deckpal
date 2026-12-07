@@ -32,6 +32,13 @@
 !apps/web/public/models/decke/*.webp
 # Bundled upcoming-set logo: tracked files must also survive upload filtering.
 !apps/web/public/brand/pokemon-30th-celebration-logo.webp
+# The generated deck-box art (tools/deck-art). .gitignore got its negation when
+# it shipped (#411) but this file did not, so every deploy dropped all 139
+# images from the upload: Vite's import.meta.glob in artAssets.ts then matched
+# nothing, the build stayed green, and every deck box in production drew its
+# plain fallback. apps/web/scripts/check-precache.mjs now fails the build when
+# the art is missing from dist.
+!apps/web/src/components/deckArt/art/*.webp
 # DeckPal's template set logos (see the matching .gitignore negation).
 !apps/web/public/set-logos/*.webp
 # ...and the tool that makes them: ~5 MB of PhotoCraft templates and build

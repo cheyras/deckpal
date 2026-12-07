@@ -207,8 +207,9 @@
    *
    * These are the token's MID tone. `.energy-token` lights the top and shades
    * the bottom from it with color-mix, so a recolour here re-shades the whole
-   * token. The glyph ink is the pair below: dark, as printed, except where the
-   * disc is too dark to carry it (darkness). */
+   * token. The glyph ink is the pair below: dark, as printed, on every type —
+   * darkness too, black on its teal as on the cards (2026-12-06). The light ink
+   * remains for the unknown-type fallback. */
   --color-energy-grass: #4fa83b;
   --color-energy-fire: #e0472c;
   --color-energy-water: #2b9de0;
