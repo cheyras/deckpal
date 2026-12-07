@@ -182,7 +182,7 @@ jobs:
       # row: a scanner that cannot see a set should be a failed run, not a quiet one.
       - name: Setup Python (scanner index)
         if: ${{ !inputs.skip_import }}
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 

@@ -210,7 +210,11 @@ async function checkHeicChunkRetry(browser, server, queue, results) {
     await page.locator('input[type="file"]').setInputFiles(heicPath)
     await page.getByRole('button', { name: `Label ${localName}` }).waitFor({ timeout: 30_000 })
     await page.getByText('local', { exact: true }).waitFor()
-    assert.equal(blockedChunks, 1, 'one decoder chunk request was blocked')
+    // At least one, not exactly one (2026-12-06): the queue's upload and the
+    // labeler's view each decode the photo, and current Chromium no longer
+    // caches a failed dynamic import, so each asks for the chunk itself. What
+    // this test holds is that the download was blocked and nothing uploaded.
+    assert.ok(blockedChunks >= 1, `the decoder chunk request was blocked (${blockedChunks})`)
     assert.equal(queue.state.uploads, 0, 'failed decoder download did not upload the photo')
     const localId = await page.getByRole('button', { name: `Label ${localName}` }).evaluate(button => {
       const opened = indexedDB.open('deckpal-labeler', 1)

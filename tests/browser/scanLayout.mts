@@ -30,6 +30,7 @@ const outputDir = process.env.TEST_ARTIFACT_DIR ? path.join(process.env.TEST_ART
 await mkdir(outputDir, { recursive: true })
 const fixture = path.join(root, 'tests/browser/scanLayoutFixture.tsx')
 const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Scan layout</title><div id="root"></div><script type="module" src="/@fs/${fixture}"></script>`
+let printingsOk = false
 const server = await createServer({
   root: path.join(root, 'apps/web'), configFile: false, appType: 'custom', logLevel: 'error',
   define: { 'import.meta.env.VITE_SUPABASE_URL': '""', 'import.meta.env.VITE_SUPABASE_ANON_KEY': '""' },
@@ -44,6 +45,19 @@ const server = await createServer({
   } },
   plugins: [tailwindcss(), { name: 'fixture-html', configureServer(vite) { vite.middlewares.use((req, res, next) => {
     if (req.url === '/' || req.url?.startsWith('/?')) { res.writeHead(200, { 'content-type': 'text/html' }); res.end(html); return }
+    // A seeded row's printings (2026-12-06): two standard printings for every
+    // card, except sv1-2, which fails until `/__printings-ok` is hit (the retry).
+    const cardMatch = /^(?:\/deckpal)?\/api\/cards\/([^/?]+)/.exec(req.url ?? '')
+    if (req.url === '/__printings-ok') { printingsOk = true; res.writeHead(204); res.end(); return }
+    if (cardMatch) {
+      if (cardMatch[1] === 'sv1-2' && !printingsOk) { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{}'); return }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ variants: [
+        { variantId: 1, displayName: 'Normal', isPrimary: true, kind: 'normal', tier: 'standard', quantity: 0 },
+        { variantId: 2, displayName: 'Reverse Holofoil', isPrimary: false, kind: 'reverse', tier: 'standard', quantity: 0 },
+      ] }))
+      return
+    }
     // No account: every API call is a 401, as for a signed-out reader. Nothing leaves this machine.
     if (/^(\/deckpal)?\/api\//.test(req.url ?? '')) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{}'); return }
     next()
@@ -146,6 +160,60 @@ try {
 } finally {
   await writeFile(path.join(outputDir, 'layout.json'), JSON.stringify(report, null, 2))
   await browser.close()
+}
+// THE VERIFY BAR WITH A BATCH IN THE LIST (2026-12-06). The owner could not
+// commit a big scan: "Verify (N)" sat under the bottom of the screen. With rows
+// seeded, at the visible sizes of an iPhone in Safari, assert that the bar is
+// inside the viewport and that a tap at its centre lands on its button, that the
+// camera starts at or below the app header, and that the reticle stays whole.
+const seededSizes = [{ w: 428, h: 781 }, { w: 428, h: 845 }, { w: 390, h: 664 }, { w: 390, h: 844 }]
+const browser2 = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
+try {
+  for (const s of seededSizes) {
+    const context = await browser2.newContext({ viewport: { width: s.w, height: s.h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ['camera'] })
+    const page = await context.newPage()
+    await page.goto(`${url}?seed=12`)
+    await page.waitForTimeout(1500)
+    await page.waitForSelector('[data-fab-bar] button', { timeout: 60_000 })
+    await page.waitForTimeout(1500)
+    const m = (await page.evaluate(`(() => {
+      const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight
+      const bar = document.querySelector('[data-fab-bar]').getBoundingClientRect()
+      const btn = document.querySelector('[data-fab-bar] button')
+      const bb = btn.getBoundingClientRect()
+      const hit = document.elementFromPoint(bb.left + bb.width / 2, bb.top + bb.height / 2)
+      const head = document.querySelector('[data-fixture-header]').getBoundingClientRect()
+      const cam = document.querySelector('[data-scan-camera-view]') || document.querySelector('[data-scan-camera-wrap]')
+      const cb = cam.getBoundingClientRect()
+      return { vh, barTop: bar.top, barBottom: bar.bottom, btnBottom: bb.bottom, tappable: !!hit && (hit === btn || btn.contains(hit)), label: btn.textContent, headerBottom: head.bottom, camTop: cb.top, camW: cb.width, camH: cb.height }
+    })()`)) as { vh: number; barTop: number; barBottom: number; btnBottom: number; tappable: boolean; label: string; headerBottom: number; camTop: number; camW: number; camH: number }
+    const tag = `seeded-${s.w}x${s.h}`
+    report[tag] = m
+    await page.screenshot({ path: path.join(outputDir, `scan-${tag}.png`) })
+    assert.ok(m.barBottom <= m.vh + 0.5, `${tag}: the Verify bar is inside the viewport (bottom ${m.barBottom} of ${m.vh})`)
+    assert.ok(m.tappable, `${tag}: a tap on "${m.label}" lands on the button`)
+    assert.ok(m.camTop >= m.headerBottom - 0.5, `${tag}: the camera starts below the header (${m.camTop} vs ${m.headerBottom})`)
+    assert.ok(m.camW * RETICLE_SPAN_FRAC + 2 * RETICLE_CLEAR_PX <= m.camH + 1, `${tag}: the whole reticle is on screen`)
+    // EVERY NAMED ROW GETS A PRINTING CONTROL (2026-12-06). The seeded rows land
+    // with no printings, as a row the printed-number ladder corrected used to stay;
+    // each must load them and show a picker, or say they failed and offer a retry.
+    if (s.w === 428 && s.h === 845) {
+      await page.locator('[aria-label="Expand the card list to full screen"]').click()
+      page.on('request', (r) => { if (r.url().includes('/cards/')) console.log('REQ', r.url()) }); page.on('console', (m) => { if (/card|print/i.test(m.text())) console.log('CONSOLE', m.text().slice(0, 200)) }); await page.waitForFunction(() => document.querySelectorAll('[data-printing="needs-pick"]').length === 11, null, { timeout: 15_000 }).catch(async () => console.log('STATES', await page.evaluate(`[...document.querySelectorAll('[data-printing]')].map((e) => e.getAttribute('data-printing')).join(',')`)))
+      const states = (await page.evaluate(`(() => [...document.querySelectorAll('[data-printing]')].map((e) => e.getAttribute('data-printing')))()`)) as string[]
+      assert.equal(states.filter((x) => x === 'failed').length, 1, `one row says its printings failed (${states.join(',')})`)
+      assert.equal(states.length, 12, `every row has a printing control (${states.length} of 12)`)
+      await page.screenshot({ path: path.join(outputDir, 'scan-printings-loaded.png') })
+      await page.request.get(`${url}__printings-ok`)
+      await page.locator('[data-printing="failed"] button').click()
+      await page.waitForFunction(() => document.querySelectorAll('[data-printing="needs-pick"]').length === 12, null, { timeout: 15_000 })
+      ;(report[tag] as Record<string, unknown>).printings = 'all 12 rows: picker shown; the failed one recovered on Retry'
+    }
+    await context.close()
+  }
+} finally {
+  await writeFile(path.join(outputDir, 'layout.json'), JSON.stringify(report, null, 2))
+  await browser2.close()
   await server.close()
 }
 console.log(JSON.stringify(report, null, 1))

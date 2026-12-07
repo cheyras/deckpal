@@ -319,8 +319,18 @@ function tagGatewayStream(result: StreamResult, route: AiRoute): StreamResult {
   return { ...result, stream };
 }
 
-/** Parts that exist before any output: safe to hold while deciding. */
-const PREAMBLE = new Set(['stream-start', 'response-metadata', 'raw']);
+/**
+ * Parts that exist before any output: safe to hold while deciding.
+ *
+ * `custom` is provider metadata with no content the reader sees (the
+ * LanguageModelV4 `custom` part is a kind plus `providerMetadata`, nothing
+ * else). It belongs here because @ai-sdk/anthropic (since `b5dfea1`, between
+ * 4.0.63 and 4.0.115) emits a `custom` part of kind `anthropic.message_start`
+ * right after `response-metadata` on EVERY stream. Counting it as output
+ * committed every direct stream at its first event, so an in-stream billing
+ * error that followed it never fell back to the Gateway.
+ */
+const PREAMBLE = new Set(['stream-start', 'response-metadata', 'raw', 'custom']);
 
 export function createModelProvider(options: ModelProviderOptions): ModelProvider {
   const gatewayModel = options.gateway ?? createGateway({ apiKey: options.gatewayKey });

@@ -190,6 +190,15 @@ export interface FeedEntry {
    */
   repeatOf?: string | null
   /**
+   * WHY A NAMED ROW HAS NO PRINTINGS YET (2026-12-06). Absent while they are
+   * loading; 'failed' when the catalog call failed (the row offers a retry);
+   * 'empty' when the catalog has none for this card. A named row with
+   * `variants: []` and no reason is LOADING, and Scan.tsx keeps every such row
+   * loading until it has printings or a reason (the owner's batch where two
+   * ladder-corrected rows sat with no picker and could not be added).
+   */
+  printingsLoad?: 'failed' | 'empty' | null
+  /**
    * IDENTIFIED, PRINTING OPEN (2026-12-05): the family this row is named at —
    * "Lightning Energy" — when the picture was sure of it and nothing printed
    * said which printing. `cardId` is null until the reader picks one of

@@ -85,12 +85,23 @@ test('the approved write\'s result reaches a follow-up leg, and nothing runs twi
   assert.equal(writes(), 1);
 
   // THE DEFECT, as it was built in api/chat.mjs (and on main): the steps alone
-  // do not hold the approved call's result, and the SDK sends the leg anyway.
+  // do not hold the approved call's result. Up to ai 7.0.137 the SDK sent the
+  // leg anyway and the provider got the approved call with no result; since
+  // 7.0.138 (`7d0458b`) it refuses the leg with MissingToolResultsError before
+  // the provider is called. Either way that construction cannot carry a leg.
   const stepsOnly = [...prepared, ...(await first.steps).flatMap((step) => step.response.messages)];
   const oldPrompts: Prompt[] = [];
-  const oldLeg = streamText({ model: textModel('correction', oldPrompts), tools, messages: stepsOnly });
+  const oldErrors: unknown[] = [];
+  const oldLeg = streamText({
+    model: textModel('correction', oldPrompts),
+    tools,
+    messages: stepsOnly,
+    onError: ({ error }) => { oldErrors.push(error); },
+  });
   await oldLeg.consumeStream();
-  assert.equal(resultsFor(oldPrompts[0]!, 'call-1').length, 0, 'premise: the provider got the approved call with no result');
+  assert.equal(oldPrompts.length, 0, 'premise: the provider was sent the approved call with no result');
+  assert.equal(oldErrors.length, 1);
+  assert.match(String((oldErrors[0] as Error)?.name), /MissingToolResultsError/);
 
   // THE FIX: the SDK's own accumulation, initial response messages included.
   const messages = await followUpMessages(prepared, first);
