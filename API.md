@@ -78,7 +78,9 @@ omit the host.
   `…/{localId}/micro.webp` (24 px blur placeholder) and `…/{localId}/mini.webp`
   (150 px). They are made from the stored `low` on request and never stored. They
   answer `404` when `low` is not stored, never the placeholder, and self-host does
-  not serve them (2026-12-06).
+  not serve them (2026-12-06). Any query parameter other than the rewrite's own `p`
+  gets a `308` to the bare URL, so a cache-busting `?nonce=` cannot force a fresh
+  resize. `HEAD` checks that `low` exists and does not resize.
 - **PDF routes.** `GET /decks/:id/pdf`, `GET /lists/:id/pdf`, and
   `GET /sets/:setId/checklist.pdf` stream `application/pdf` with a
   `Content-Disposition: attachment` filename. They are mounted at the `/deckpal/api`

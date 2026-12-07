@@ -29,12 +29,17 @@ const KIND_META: Record<ListKind, { label: string }> = {
  * sends at most 8 — distinct cards, cover pick first).
  */
 /**
- * The mosaic cell's rendered width, for the srcset. The cover spans the tile,
- * which is the full content column on a phone (minus its 16 px gutters) and at
- * most ~300 px in the desktop grid. Accurate so a 4-across cell takes `mini`.
+ * The mosaic cell's rendered width, for the srcset. The cover spans the tile.
+ * The grid is `repeat(auto-fill, minmax(260px, 1fr))` with a 20 px gap, so a
+ * tile is widest just before the grid splits into two columns: 2 x 260 + 20 =
+ * 540 px. With one column (phones) it is the content column, 100vw minus its
+ * 16 px gutters. So a tile is never wider than min(540px, 100vw - 32px). The
+ * bound errs large (a two-column tile at 800px is ~390), never small, so 2x
+ * DPR reaches the next tier up (Astra, PR #445: 300px under-declared it).
  */
+const TILE_MAX = 2 * 260 + 20
 function mosaicSizes(cols: number): string {
-  return `(min-width: 640px) ${Math.round(300 / cols)}px, calc((100vw - 32px) / ${cols})`
+  return `(min-width: ${TILE_MAX + 32}px) ${Math.round(TILE_MAX / cols)}px, calc((100vw - 32px) / ${cols})`
 }
 
 function CoverMosaic({ list }: { list: ListSummary }) {

@@ -50,12 +50,77 @@ function miss(res: ServerResponse, status: 404 | 502, reason: string): void {
   res.end('not found');
 }
 
-export async function serveDerivedCard(res: ServerResponse, asset: ParsedDerivedCard, headOnly = false): Promise<void> {
-  const started = Date.now();
+/**
+ * HOW MANY RESIZES RUN AT ONCE, per instance. A derivation is a few ms of
+ * libvips, but a burst of distinct cards (a set page, or someone walking the
+ * catalogue) would otherwise start one each, all at once, on a function that
+ * also shares its threadpool with the fetches feeding it. Two keeps the work
+ * bounded and still finishes a screen of micros in well under a frame budget's
+ * worth of wall time each.
+ */
+export const MAX_CONCURRENT_RESIZES = 2;
+let running = 0;
+const waiting: Array<() => void> = [];
+async function withResizeSlot<T>(work: () => Promise<T>): Promise<T> {
+  if (running >= MAX_CONCURRENT_RESIZES) await new Promise<void>((resolve) => waiting.push(resolve));
+  running++;
+  try {
+    return await work();
+  } finally {
+    running--;
+    waiting.shift()?.();
+  }
+}
+
+type Derivation =
+  | { ok: true; bytes: Buffer; ms: number }
+  | { ok: false; status: 404 | 502; reason: string };
+
+/**
+ * ONE DERIVATION PER SOURCE AND TIER IN FLIGHT. Twenty requests for the same
+ * micro arriving before the first finishes (an edge-cache miss fanned out, or a
+ * client retrying) share a single fetch and a single resize instead of
+ * starting twenty. The entry is dropped the moment it settles: this is
+ * coalescing, not a cache — the CDN is the cache.
+ */
+const inFlight = new Map<string, Promise<Derivation>>();
+
+function derive(asset: ParsedDerivedCard): Promise<Derivation> {
+  const key = `${asset.sourceRelativePath}#${asset.tier}`;
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+  const run = (async (): Promise<Derivation> => {
+    const started = Date.now();
+    const doFetch = fetchImpl ?? fetch;
+    let source: Response;
+    try {
+      source = await doFetch(publicObjectUrl(asset.sourceRelativePath), { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    } catch (err) {
+      return { ok: false, status: 502, reason: `source fetch failed: ${(err as Error).message}` };
+    }
+    if (!source.ok) return { ok: false, status: 404, reason: `low not stored (${source.status})` };
+    try {
+      const input = Buffer.from(await source.arrayBuffer());
+      const bytes = await withResizeSlot(() => (resizeImpl ?? sharpResize)(input, asset.width, asset.webpQuality));
+      return { ok: true, bytes, ms: Date.now() - started };
+    } catch (err) {
+      return { ok: false, status: 502, reason: `resize failed: ${(err as Error).message}` };
+    }
+  })().finally(() => inFlight.delete(key));
+  inFlight.set(key, run);
+  return run;
+}
+
+/**
+ * HEAD answers whether the tier CAN be made, without making it: one HEAD of
+ * the stored `low`, no download and no resize. There is no Content-Length,
+ * because the size is only known by doing the work HEAD exists to avoid.
+ */
+async function headDerived(res: ServerResponse, asset: ParsedDerivedCard): Promise<void> {
   const doFetch = fetchImpl ?? fetch;
   let source: Response;
   try {
-    source = await doFetch(publicObjectUrl(asset.sourceRelativePath), { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    source = await doFetch(publicObjectUrl(asset.sourceRelativePath), { method: 'HEAD', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   } catch (err) {
     miss(res, 502, `source fetch failed: ${(err as Error).message}`);
     return;
@@ -64,20 +129,47 @@ export async function serveDerivedCard(res: ServerResponse, asset: ParsedDerived
     miss(res, 404, `low not stored (${source.status})`);
     return;
   }
-  let out: Buffer;
-  try {
-    const input = Buffer.from(await source.arrayBuffer());
-    out = await (resizeImpl ?? sharpResize)(input, asset.width, asset.webpQuality);
-  } catch (err) {
-    miss(res, 502, `resize failed: ${(err as Error).message}`);
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'image/webp');
+  res.setHeader('Cache-Control', DERIVED_CACHE_CONTROL);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Derived-Tier', asset.tier);
+  res.end();
+}
+
+export async function serveDerivedCard(res: ServerResponse, asset: ParsedDerivedCard, headOnly = false): Promise<void> {
+  if (headOnly) return headDerived(res, asset);
+  const d = await derive(asset);
+  if (!d.ok) {
+    miss(res, d.status, d.reason);
     return;
   }
   res.statusCode = 200;
   res.setHeader('Content-Type', 'image/webp');
-  res.setHeader('Content-Length', String(out.length));
+  res.setHeader('Content-Length', String(d.bytes.length));
   res.setHeader('Cache-Control', DERIVED_CACHE_CONTROL);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Derived-Tier', asset.tier);
-  res.setHeader('X-Derive-Ms', String(Date.now() - started));
-  res.end(headOnly ? undefined : out);
+  res.setHeader('X-Derive-Ms', String(d.ms));
+  res.end(d.bytes);
+}
+
+/**
+ * The one URL a derived tier is cached under. Vercel's rewrite turns
+ * `/deckpal/images/<p>?x=1` into `/api/images?p=<p>&x=1`, so any parameter
+ * besides `p` is something the client added — and every distinct query string
+ * is a distinct CDN key, i.e. a fresh fetch and resize. Returns the canonical
+ * path to redirect to when the request carries one, else null.
+ * `refresh=tcgdex` is a `low`/`high` operation and means nothing here either.
+ */
+export function derivedRedirectTarget(rawUrl: string | undefined, subPath: string): string | null {
+  const q = rawUrl?.indexOf('?') ?? -1;
+  if (!rawUrl || q === -1) return null;
+  const extra = rawUrl.slice(q + 1).split('&').some((pair) => pair !== '' && !pair.startsWith('p='));
+  return extra ? `/deckpal/images/${subPath}` : null;
+}
+
+/** Test seam: how many derivations are in flight and resizes running right now. */
+export function __derivedState(): { inFlight: number; running: number } {
+  return { inFlight: inFlight.size, running };
 }

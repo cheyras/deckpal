@@ -23,7 +23,7 @@ import {
   type ParsedImage,
 } from '@deckpal/storage';
 import { selfSourceCardArt } from './selfSource.js';
-import { serveDerivedCard } from './derived.js';
+import { DERIVED_CACHE_CONTROL, derivedRedirectTarget, serveDerivedCard } from './derived.js';
 
 /**
  * The cloud image tier: `/deckpal/images/*` on Vercel.
@@ -382,6 +382,19 @@ export async function handleImageRequest(
   // themselves — see derived.ts. Checked first: `parseImagePath` refuses them.
   const derived = parseDerivedCardPath(subPath);
   if (derived) {
+    // Cache-busting query strings would each be a fresh CDN key, so a fresh
+    // fetch and resize: send them to the one canonical URL instead (a cached,
+    // byte-free 308), which is all this tier ever serves.
+    const canonical = derivedRedirectTarget(req.url, subPath);
+    if (canonical) {
+      res.statusCode = 308;
+      res.setHeader('Location', canonical);
+      res.setHeader('Cache-Control', DERIVED_CACHE_CONTROL);
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      hardenHeaders(res);
+      res.end('canonical derived image url');
+      return;
+    }
     try {
       await serveDerivedCard(res, derived, req.method === 'HEAD');
     } catch (err) {

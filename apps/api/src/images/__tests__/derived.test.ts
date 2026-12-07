@@ -2,7 +2,9 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ServerResponse } from 'node:http';
 import { DERIVED_TIERS, derivedCardAddress, parseDerivedCardPath, parseImagePath } from '@deckpal/storage';
-import { DERIVED_CACHE_CONTROL, __setDerivedDeps, serveDerivedCard } from '../derived.js';
+import { DERIVED_CACHE_CONTROL, MAX_CONCURRENT_RESIZES, __derivedState, __setDerivedDeps, derivedRedirectTarget, serveDerivedCard } from '../derived.js';
+import { handleImageRequest } from '../handler.js';
+import type { IncomingMessage } from 'node:http';
 
 /**
  * The derived card tiers (micro/mini): made on request from the stored `low`,
@@ -120,4 +122,75 @@ test('sharp really makes a micro that small (the size claim the tier rests on)',
   assert.equal(meta.format, 'webp');
   assert.equal(meta.width, DERIVED_TIERS.micro.width);
   assert.ok(res.body!.length < 1500, `micro is ${res.body!.length} bytes`);
+});
+
+// ── abuse bounds (Astra review of #445) ──────────────────────────────────────
+
+const micro = (id: string) => parseDerivedCardPath(`en/sv/sv03.5/${id}/micro.webp`)!;
+const deferred = () => { let resolve!: () => void; const p = new Promise<void>((r) => { resolve = r; }); return { p, resolve }; };
+
+test('concurrent requests for one card and tier share a single fetch and resize', async () => {
+  let fetches = 0, resizes = 0;
+  const gate = deferred();
+  __setDerivedDeps({
+    fetch: (async () => { fetches++; return new Response(new Uint8Array([1]), { status: 200 }); }) as unknown as typeof fetch,
+    resize: async () => { resizes++; await gate.p; return Buffer.from('m'); },
+  });
+  const all = Array.from({ length: 20 }, () => new FakeRes());
+  const done = Promise.all(all.map((r) => serveDerivedCard(r as unknown as ServerResponse, micro('102'))));
+  await new Promise((r) => setTimeout(r, 10));
+  gate.resolve();
+  await done;
+  assert.equal(fetches, 1, 'one source read');
+  assert.equal(resizes, 1, 'one resize');
+  assert.ok(all.every((r) => r.statusCode === 200 && r.body?.toString() === 'm'));
+  assert.equal(__derivedState().inFlight, 0, 'coalescing is not a cache: the entry is dropped when it settles');
+});
+
+test('resizes of different cards are bounded, and all of them still finish', async () => {
+  let peak = 0, now = 0;
+  __setDerivedDeps({
+    fetch: (async () => new Response(new Uint8Array([1]), { status: 200 })) as unknown as typeof fetch,
+    resize: async () => { now++; peak = Math.max(peak, now); await new Promise((r) => setTimeout(r, 5)); now--; return Buffer.from('m'); },
+  });
+  const all = Array.from({ length: 12 }, () => new FakeRes());
+  await Promise.all(all.map((r, i) => serveDerivedCard(r as unknown as ServerResponse, micro(String(100 + i)))));
+  assert.ok(peak <= MAX_CONCURRENT_RESIZES, `peak ${peak} resizes at once`);
+  assert.ok(all.every((r) => r.statusCode === 200));
+  assert.deepEqual(__derivedState(), { inFlight: 0, running: 0 });
+});
+
+test('HEAD checks the source with a HEAD and never downloads or resizes', async () => {
+  const methods: string[] = [];
+  __setDerivedDeps({
+    fetch: (async (_u: string, init?: RequestInit) => { methods.push(init?.method ?? 'GET'); return new Response(null, { status: 200 }); }) as unknown as typeof fetch,
+    resize: async () => { throw new Error('HEAD must not resize'); },
+  });
+  const res = new FakeRes();
+  await serveDerivedCard(res as unknown as ServerResponse, micro('102'), true);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body, undefined);
+  assert.deepEqual(methods, ['HEAD']);
+});
+
+test('a query string other than the rewrite parameter p is sent to the canonical url', () => {
+  const sub = 'en/sv/sv03.5/102/micro.webp';
+  assert.equal(derivedRedirectTarget(`/api/images?p=${sub}`, sub), null);
+  assert.equal(derivedRedirectTarget(`/deckpal/images/${sub}`, sub), null);
+  assert.equal(derivedRedirectTarget(`/api/images?p=${sub}&nonce=1`, sub), `/deckpal/images/${sub}`);
+  assert.equal(derivedRedirectTarget(`/api/images?nonce=2&p=${sub}`, sub), `/deckpal/images/${sub}`);
+  assert.equal(derivedRedirectTarget(`/deckpal/images/${sub}?refresh=tcgdex`, sub), `/deckpal/images/${sub}`);
+});
+
+test('the image handler redirects a cache-busted derived url without fetching or resizing', async () => {
+  __setDerivedDeps({
+    fetch: (async () => { throw new Error('must not fetch'); }) as unknown as typeof fetch,
+    resize: async () => { throw new Error('must not resize'); },
+  });
+  const res = new FakeRes();
+  const req = { method: 'GET', url: '/api/images?p=en/sv/sv03.5/102/micro.webp&nonce=7', headers: {} } as unknown as IncomingMessage;
+  await handleImageRequest(req, res as unknown as ServerResponse);
+  assert.equal(res.statusCode, 308);
+  assert.equal(res.headers['location'], '/deckpal/images/en/sv/sv03.5/102/micro.webp');
+  assert.match(res.headers['cache-control'] ?? '', /s-maxage=/, 'the redirect itself is edge-cached');
 });

@@ -486,6 +486,12 @@ reads the stored `low` from the public bucket, resizes it with sharp and returns
 it with a week-long edge cache. It writes nothing: no bucket object, no
 `image_asset` or `image_object` row. If `low` is not stored it answers 404, so
 the client drops the layer rather than showing a placeholder over a placeholder.
+The work is bounded, because every request that misses the edge costs a source
+fetch and a resize. A query string other than the rewrite's `p` is redirected
+(308) to the canonical URL, so it cannot mint a new cache key. Concurrent
+requests for the same card and tier share one derivation. At most
+`MAX_CONCURRENT_RESIZES` (2) sharp jobs run per instance. `HEAD` answers from a
+`HEAD` on the source and never resizes.
 `CardImage` (and `ArtFill`, the same layers for a box the caller sizes) draws
 `micro` scaled and blurred under the real art, then fades the real art in over
 it. It also offers `mini` as a `150w` srcset candidate, so a thumbnail no wider
