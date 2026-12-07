@@ -340,6 +340,52 @@ try {
   } finally {
     await browser2.close()
   }
+  // WHEN THE COLUMN IS TOO SHORT FOR THE PORTRAIT LAYOUT (review of #442). A
+  // short phone with the status-bar inset, and a phone turned sideways, fall
+  // back to the flex split (or a zero slot). Its minimums must give way to the
+  // height there is, so Verify stays on screen and the list scrolls inside.
+  const tightSizes: Size[] = [
+    { w: 390, h: 550, top: 47, bottom: 34, note: 'short portrait page with the Home Screen insets' },
+    { w: 844, h: 390, note: 'iPhone 13/14 turned sideways' },
+    { w: 926, h: 428, note: 'iPhone 13 Pro Max turned sideways' },
+  ]
+  const browser3 = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
+  try {
+    for (const s of tightSizes) {
+      const context = await browser3.newContext({ viewport: { width: s.w, height: s.h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ['camera'] })
+      const page = await context.newPage()
+      if (s.top || s.bottom) {
+        const cdp = await context.newCDPSession(page)
+        await cdp.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { top: s.top ?? 0, topMax: s.top ?? 0, bottom: s.bottom ?? 0, bottomMax: s.bottom ?? 0 } } as never)
+      }
+      await page.goto(`${url}?seed=12`)
+      await page.waitForTimeout(1500)
+      await page.waitForSelector('[data-fab-bar] button', { timeout: 60_000 })
+      await page.waitForTimeout(1500)
+      const m = (await page.evaluate(`(() => {
+        const vv = window.visualViewport
+        const top = vv ? vv.offsetTop : 0
+        const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight
+        const bar = document.querySelector('[data-fab-bar] button').closest('[data-fab-bar]').getBoundingClientRect()
+        const btn = document.querySelector('[data-fab-bar] button')
+        const bb = btn.getBoundingClientRect()
+        const hit = document.elementFromPoint(bb.left + bb.width / 2, bb.top + bb.height / 2)
+        const head = document.querySelector('[data-fixture-header]').getBoundingClientRect()
+        const cam = document.querySelector('[data-scan-camera-view]')
+        const cb = cam ? cam.getBoundingClientRect() : null
+        return { top, bottom, barTop: bar.top, barBottom: bar.bottom, tappable: !!hit && btn.contains(hit), headerBottom: head.bottom, cam: cb && { top: cb.top, bottom: cb.bottom, w: cb.width, h: cb.height } }
+      })()`)) as { top: number; bottom: number; barTop: number; barBottom: number; tappable: boolean; headerBottom: number; cam: { top: number; bottom: number; w: number; h: number } | null }
+      const tag = `tight-${s.w}x${s.h}${s.top ? `-inset${s.top}-${s.bottom}` : ''}`
+      report[tag] = { note: s.note, ...m }
+      await page.screenshot({ path: path.join(outputDir, `scan-${tag}.png`) })
+      check(m.barTop >= m.top - 0.5 && m.barBottom <= m.bottom + 0.5, `${tag}: the Verify bar is inside the visible viewport (${m.barTop}–${m.barBottom} of ${m.top}–${m.bottom})`)
+      check(m.tappable, `${tag}: a tap at the Verify button's centre lands on it`)
+      if (m.cam && m.cam.h > 0) check(m.cam.top >= m.headerBottom - 0.5, `${tag}: the camera starts below the header (${m.cam.top} vs ${m.headerBottom})`)
+      await context.close()
+    }
+  } finally {
+    await browser3.close()
+  }
 } finally {
   await writeFile(path.join(outputDir, 'layout.json'), JSON.stringify({ report, failures }, null, 2))
   await server.close()

@@ -2261,6 +2261,17 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
     step === 'scan' && showCamera && !!stageSize && (cameraSlotHeight(stageSize.w, unfoldedH) ?? Infinity) < stageSize.w
   useEffect(() => setTitleFolded(foldTitle), [foldTitle])
   const cameraSlotH = step === 'scan' && !binExpanded && showCamera && stageSize ? cameraSlotHeight(stageSize.w, stageSize.h) : null
+  // THE FLEX SPLIT'S FLOORS GIVE WAY TO THE ROOM THERE IS (review of #442).
+  // Where the portrait slot does not apply (a phone turned sideways, or a short
+  // portrait page whose column is wider than it is tall once the header's inset
+  // and the Verify bar are off it), the camera and the list split the column
+  // 3:2 with floors of 180 and 140. Fixed floors there summed past the column on
+  // an 844×390 phone and pushed "Verify" off screen. They are capped to the
+  // measured column (`stageSize.h` is already without the bar), so the bar
+  // always fits and the list scrolls inside itself.
+  const splitAvail = stageSize ? Math.max(0, stageSize.h) : null
+  const splitCamMin = splitAvail == null ? 180 : Math.min(180, Math.floor(splitAvail * 0.6))
+  const splitListMin = splitAvail == null ? 140 : Math.max(0, Math.min(140, splitAvail - splitCamMin))
 
   const helpButton = (
     <button
@@ -2313,8 +2324,8 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
             }
             <div
               data-scan-camera-wrap
-              className={`flex flex-col overflow-hidden ${cameraSlotH != null ? '' : 'min-h-[180px] flex-[3]'} ${binExpanded ? 'hidden' : ''}`}
-              style={cameraSlotH != null ? { flex: '0 0 auto', height: cameraSlotH + SCAN_TOOLBAR_PX } : undefined}
+              className={`flex flex-col overflow-hidden ${cameraSlotH != null ? '' : 'flex-[3]'} ${binExpanded ? 'hidden' : ''}`}
+              style={cameraSlotH != null ? { flex: '0 0 auto', height: cameraSlotH + SCAN_TOOLBAR_PX } : { minHeight: splitCamMin }}
             >
                 {showCamera ? (
                   <>
@@ -2383,9 +2394,9 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
                   ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
                   : cameraSlotH != null
                     ? 'flex flex-1 basis-0 flex-col overflow-hidden border-t border-divider-subtle'
-                    : 'flex min-h-[140px] flex-[2] flex-col overflow-hidden border-t border-divider-subtle'
+                    : 'flex flex-[2] flex-col overflow-hidden border-t border-divider-subtle'
               }
-              style={!binExpanded && cameraSlotH != null ? { minHeight: SCAN_LIST_FLOOR_PX } : undefined}
+              style={binExpanded ? undefined : cameraSlotH != null ? { minHeight: SCAN_LIST_FLOOR_PX } : { minHeight: splitListMin }}
             >
               <VerifyFeed
                 entries={binView}

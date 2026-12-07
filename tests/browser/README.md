@@ -183,6 +183,9 @@ longest status lines are not clipped. On desktop it asserts the old flex
 split. The engine's model assets do not load under this server; only the
 layout is measured (decisions 2026-12-05 "Scanner camera fills the phone's
 width" and 2026-12-06 "Scan screen starts under the whole header").
+A last pass at 390×550 with 47/34 insets and at 844×390 and 926×428 sideways (12 rows each)
+asserts the Verify bar stays inside `visualViewport` and tappable when the
+column is too short for the portrait slot.
 `SCAN_LAYOUT_BEFORE=1` measures and screenshots without asserting.
 
 ## Scanner picker search
