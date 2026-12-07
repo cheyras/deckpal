@@ -2280,7 +2280,13 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
     // its own, explicit `overflow-y-auto` (VerifyFeed's list; nothing else).
     <div
       className="fixed bottom-0 right-0 flex flex-col overflow-hidden bg-surface-primary"
-      style={{ top: 'var(--app-header-h, 64px)', left: 'var(--app-sidebar-w, 0px)' }}
+      // UNDER THE WHOLE HEADER (2026-12-06): AppShell's header is the
+      // safe-area inset (the status bar, in the Home Screen app and Safari
+      // 26's edge-to-edge page), then `--app-header-h`, then its 1 px border.
+      // This was `top: var(--app-header-h)` alone, so on the owner's iPhone the
+      // screen started 47 px up under the header and the camera's top (and the
+      // reticle's) was hidden behind it.
+      style={{ top: 'calc(var(--app-header-h, 64px) + env(safe-area-inset-top, 0px) + 1px)', left: 'var(--app-sidebar-w, 0px)' }}
     >
       {/* ── minimal title bar: icon + name + help ── */}
       {!foldTitle && (
@@ -2424,7 +2430,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
               />
             </div>
 
-            <PrimaryActionBar label={`Verify (${totalQuantity})`} icon="check" count={totalQuantity} onClick={goToVerify} />
+            <PrimaryActionBar label={`Verify (${totalQuantity})`} icon="check" count={totalQuantity} onClick={goToVerify} reserve />
             {showVoice && binExpanded && <VoiceCaption voice={voice} placement="list" />}
           </>
         ) : (
