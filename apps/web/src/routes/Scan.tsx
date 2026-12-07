@@ -224,17 +224,37 @@ const SIDEWAYS_MAX_H = 520
 /**
  * The match picker hangs under the row that opened it; in the tray's sheet that
  * row sits near the bottom of a short panel, so the picker opens below the fold.
- * Watch the sheet for a picker appearing and scroll the sheet body to show it.
+ * Watch the sheet for a picker appearing, make room for it below the row, and
+ * scroll the sheet body to show it.
  * Returns the observer's cleanup (React 19 ref-callback cleanup).
  */
 function revealPickerIn(node: HTMLDivElement | null): (() => void) | undefined {
   if (!node || typeof MutationObserver === 'undefined') return
   const seen = new WeakSet<Element>()
   const obs = new MutationObserver(() => {
-    const picker = node.querySelector('[data-picker]')
-    if (!picker || seen.has(picker)) return
+    const picker = node.querySelector<HTMLElement>('[data-picker]')
+    // The picker hangs out of flow, so the sheet's content gets its height as
+    // room below (removed with it): without that the body cannot scroll far
+    // enough to show it, and a short sheet left its heading under the header.
+    if (!picker) {
+      node.style.paddingBottom = ''
+      return
+    }
+    if (seen.has(picker)) return
     seen.add(picker)
-    requestAnimationFrame(() => picker.scrollIntoView({ block: 'nearest' }))
+    node.style.paddingBottom = `${picker.offsetHeight + 16}px`
+    requestAnimationFrame(() => {
+      // The sheet's own scrolling body. A picker taller than it (a phone on its
+      // side) is shown from its top, heading first, clear of the body's faded
+      // top edge; one that fits is scrolled just enough to show it whole.
+      const body = picker.parentElement?.closest<HTMLElement>('.overflow-y-auto')
+      if (!body) return picker.scrollIntoView({ block: 'nearest' })
+      const pr = picker.getBoundingClientRect()
+      const br = body.getBoundingClientRect()
+      const pad = 16
+      if (pr.height + 2 * pad > br.height || pr.top < br.top + pad) body.scrollTop += pr.top - br.top - pad
+      else if (pr.bottom > br.bottom - pad) body.scrollTop += pr.bottom - br.bottom + pad
+    })
   })
   obs.observe(node, { childList: true, subtree: true })
   return () => obs.disconnect()
@@ -2459,12 +2479,12 @@ export function Scan({ seedFeed, seedStack }: { seedFeed?: FeedEntry[]; seedStac
                 phone, where the camera is capped by the column's width), the
                 tray's own ground runs on below the strip to the Verify bar, so
                 there is no empty band between the bar and the strip.
-                Sideways, the tray is a panel beside the camera, its strip at
-                the bottom, by the Verify bar. */}
+                Sideways, the tray is a panel beside the camera, and its
+                thumbnails wrap into a grid that fills it (newest first). */}
             <div
               data-scan-tray-wrap
               className={`flex flex-col overflow-hidden bg-surface-primary ${
-                sideways ? 'w-[46%] shrink-0 justify-end border-l border-divider-subtle' : cameraSlotH != null ? 'min-h-0 flex-1' : 'shrink-0'
+                sideways ? 'w-[46%] shrink-0 border-l border-divider-subtle' : cameraSlotH != null ? 'min-h-0 flex-1' : 'shrink-0'
               }`}
             >
               <ScanTray
@@ -2477,6 +2497,7 @@ export function Scan({ seedFeed, seedStack }: { seedFeed?: FeedEntry[]; seedStac
                 onOpen={setSheetRowId}
                 scrollToId={scrollTo.id}
                 scrollSignal={scrollTo.signal}
+                layout={sideways ? 'grid' : 'row'}
               />
             </div>
             </div>

@@ -33,6 +33,7 @@ export function ScanTray({
   currentEpisodeId = null,
   scrollToId = null,
   scrollSignal = 0,
+  layout = 'row',
 }: {
   items: readonly TrayItem[]
   /** Every thumbnail's node, for the capture courier to home on (handoff.ts). */
@@ -44,51 +45,71 @@ export function ScanTray({
   /** Bring this thumbnail into view (voice's "that one"), once per signal. */
   scrollToId?: string | null
   scrollSignal?: number
+  /**
+   * `row` (default): one sideways-scrolling row, SCAN_TRAY_PX tall, under the
+   * camera. `grid` (a phone on its side, review of #447): the thumbnails wrap
+   * to fill the panel beside the camera, newest first in reading order, and it
+   * scrolls vertically. The same thumbnails, badges and tap targets.
+   */
+  layout?: 'row' | 'grid'
 }) {
+  const grid = layout === 'grid'
   const scrollerRef = useRef<HTMLDivElement>(null)
   const nodesRef = useRef(new Map<string, HTMLElement>())
-  const prevLeftRef = useRef(new Map<string, number>())
+  const prevPosRef = useRef(new Map<string, { x: number; y: number }>())
   const firstIdRef = useRef<string | null>(null)
 
-  // A NEW CAPTURE ARRIVES AT THE LEFT. If the reader is at (or near) the start
-  // of the strip, the others slide right to make room (a FLIP on their layout
-  // position, transform only) and the strip stays at the start, so the newest
-  // is the one in view. Scrolled away to look at older ones (review of #447),
-  // the thumbnail being looked at must not slide off under them: the scroll
-  // position follows its layout shift, and nothing animates.
+  // A NEW CAPTURE ARRIVES FIRST (the left of the row; the grid's top left). If
+  // the reader is at (or near) the start, the others move to make room (a FLIP
+  // on their layout position, transform only) and the tray stays at the start,
+  // so the newest is the one in view. Scrolled away to look at older ones
+  // (review of #447), the thumbnail being looked at must not slide off under
+  // them: the scroll position follows its layout shift, and nothing animates.
   useLayoutEffect(() => {
     const sc = scrollerRef.current
-    const prev = prevLeftRef.current
-    const atStart = !sc || sc.scrollLeft < SCAN_TRAY_THUMB_PX
-    const next = new Map<string, number>()
-    for (const [id, el] of nodesRef.current) next.set(id, el.offsetLeft)
-    prevLeftRef.current = next
+    const prev = prevPosRef.current
+    const along = (p: { x: number; y: number }) => (grid ? p.y : p.x)
+    const scrolled = sc ? (grid ? sc.scrollTop : sc.scrollLeft) : 0
+    const span = grid ? THUMB_H : SCAN_TRAY_THUMB_PX
+    const atStart = !sc || scrolled < span
+    const next = new Map<string, { x: number; y: number }>()
+    for (const [id, el] of nodesRef.current) next.set(id, { x: el.offsetLeft, y: el.offsetTop })
+    prevPosRef.current = next
     const firstId = items[0]?.id ?? null
     const newFirst = firstId !== firstIdRef.current
     firstIdRef.current = firstId
     if (sc && !atStart) {
       // The anchor: the first thumbnail that was in view and is still here.
       let delta = 0
-      for (const [id, first] of [...prev].sort((x, y) => x[1] - y[1])) {
+      for (const [id, first] of [...prev].sort((x, y) => along(x[1]) - along(y[1]) || x[1].x - y[1].x)) {
         const last = next.get(id)
-        if (last === undefined || first + SCAN_TRAY_THUMB_PX <= sc.scrollLeft) continue
-        delta = last - first
+        if (last === undefined || along(first) + span <= scrolled) continue
+        delta = along(last) - along(first)
         break
       }
-      if (Math.abs(delta) >= 0.5) sc.scrollLeft += delta
+      if (Math.abs(delta) >= 0.5) {
+        if (grid) sc.scrollTop += delta
+        else sc.scrollLeft += delta
+      }
       return
     }
     if (!prefersReducedMotion()) {
       for (const [id, last] of next) {
         const first = prev.get(id)
         if (first === undefined) continue
-        const dx = first - last
-        if (Math.abs(dx) < 0.5) continue
-        nodesRef.current.get(id)?.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: DURATION.stackReflow, easing: EASE.swift })
+        const dx = first.x - last.x
+        const dy = first.y - last.y
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue
+        nodesRef.current
+          .get(id)
+          ?.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: DURATION.stackReflow, easing: EASE.swift })
       }
     }
-    if (sc && firstId && newFirst) sc.scrollLeft = 0
-  }, [items])
+    if (sc && firstId && newFirst) {
+      if (grid) sc.scrollTop = 0
+      else sc.scrollLeft = 0
+    }
+  }, [items, grid])
 
   useEffect(() => {
     if (!scrollToId) return
@@ -101,11 +122,17 @@ export function ScanTray({
       data-scan-tray
       role="list"
       aria-label="Scanned cards"
-      style={{ height: SCAN_TRAY_PX }}
-      className="flex shrink-0 items-center gap-[12px] overflow-x-auto overflow-y-hidden overscroll-x-contain bg-surface-primary px-[14px]"
+      data-scan-tray-layout={layout}
+      // The grid's columns: as many 64 px thumbnails as the panel holds.
+      style={grid ? { gridTemplateColumns: `repeat(auto-fill, ${SCAN_TRAY_THUMB_PX}px)` } : { height: SCAN_TRAY_PX }}
+      className={
+        grid
+          ? 'relative grid min-h-0 flex-1 content-start justify-start gap-x-[14px] gap-y-[16px] overflow-y-auto overflow-x-hidden overscroll-y-contain bg-surface-primary px-[16px] py-[14px]'
+          : 'relative flex shrink-0 items-center gap-[12px] overflow-x-auto overflow-y-hidden overscroll-x-contain bg-surface-primary px-[14px]'
+      }
     >
       {items.length === 0 ? (
-        <div data-scan-tray-empty className="flex items-center gap-[12px] text-[13px] text-text-muted">
+        <div data-scan-tray-empty className="col-span-full flex items-center gap-[12px] text-[13px] text-text-muted">
           <div
             aria-hidden="true"
             className="shrink-0 rounded-md border-2 border-dashed border-border-default"

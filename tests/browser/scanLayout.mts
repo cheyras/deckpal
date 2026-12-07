@@ -310,19 +310,33 @@ function assertSeeded(tag: string, m: Seeded) {
   assert.ok(m.tappable, `${tag}: a tap on "${m.label}" lands on the button`)
   assert.ok(m.camTop >= m.headerBottom - 0.5, `${tag}: the camera starts below the header (${m.camTop} vs ${m.headerBottom})`)
   assert.ok(m.camW * RETICLE_SPAN_FRAC + 2 * RETICLE_CLEAR_PX <= m.camH + 1, `${tag}: the whole reticle is on screen`)
-  assert.ok(Math.abs(m.trayH - SCAN_TRAY_PX) <= 1, `${tag}: the tray is ${SCAN_TRAY_PX}px (${m.trayH})`)
   assert.ok(m.trayBottom <= m.barTop + 0.5, `${tag}: the tray sits above the Verify bar`)
   if (m.vw > m.vh) {
     // SIDEWAYS: the tray is a panel beside the camera; the camera has the
     // column's height, under no title row.
     assert.ok(m.trayLeft >= m.camRight - 0.5, `${tag}: sideways, the tray is beside the camera, not under it`)
     assert.ok(m.camH >= m.barTop - m.headerBottom - 44 - 1, `${tag}: sideways, the camera has the column's height (${Math.round(m.camH)})`)
+    // THE PANEL IS FILLED (review of #447): the thumbnails wrap into a grid
+    // from its top, newest first in reading order, the tray as tall as the
+    // panel, every thumbnail a 44 px tap target or more.
+    assert.ok(m.trayH >= m.barTop - m.headerBottom - 1.5, `${tag}: sideways, the tray fills the panel's height (${Math.round(m.trayH)})`)
+    const rows = new Set(m.thumbs.map((t) => Math.round(t.top)))
+    assert.ok(rows.size >= 2, `${tag}: sideways, the thumbnails wrap into rows (${rows.size})`)
+    assert.ok(m.thumbs[0]!.top - m.trayTop <= 20, `${tag}: sideways, the grid starts at the panel's top (${Math.round(m.thumbs[0]!.top - m.trayTop)})`)
+    const reading = [...m.thumbs].sort((a, b) => Math.round(a.top) - Math.round(b.top) || a.left - b.left).map((t) => t.id)
+    assert.deepEqual(reading, m.thumbs.map((t) => t.id), `${tag}: sideways, reading order is newest to oldest`)
+    for (const t of m.thumbs) {
+      assert.ok(t.width >= 44 && t.height >= 44, `${tag}: thumbnail ${t.id} is a 44 px tap target`)
+      assert.ok(t.left >= m.trayLeft && t.left + t.width <= m.vw + 0.5, `${tag}: thumbnail ${t.id} is whole across the panel`)
+    }
+    return
   } else {
     assert.ok(m.camLeft <= 1 && m.camW >= m.vw - 1, `${tag}: the camera spans the column (${Math.round(m.camW)} of ${m.vw})`)
     assert.ok(m.trayTop >= m.camTop + m.camH - 0.5, `${tag}: the tray is under the camera, not over it`)
     // NO BAND between the capture bar and the strip (review of #447).
     assert.ok(m.trayTop - (m.camTop + m.camH + 44) <= 1.5, `${tag}: the tray sits right under the capture bar (gap ${Math.round(m.trayTop - (m.camTop + m.camH + 44))})`)
   }
+  assert.ok(Math.abs(m.trayH - SCAN_TRAY_PX) <= 1, `${tag}: the tray is ${SCAN_TRAY_PX}px (${m.trayH})`)
   // ONE ROW: every thumbnail on the same line, nothing to scroll vertically.
   const tops = new Set(m.thumbs.map((t) => Math.round(t.top)))
   assert.equal(tops.size, 1, `${tag}: the tray is one row (tops ${[...tops].join(',')})`)
@@ -421,7 +435,20 @@ try {
       // Newest at the left: the fixture's captures are newest, q-1 the very newest.
       const order = m.thumbs.map((t) => t.id)
       assert.deepEqual(order.slice(0, 5), ['q-1', 'q-0', 'p-1', 'p-0', 'd-0'], `${tag}: newest at the left (${order.join(',')})`)
-      for (let i = 1; i < m.thumbs.length; i++) assert.ok(m.thumbs[i]!.left > m.thumbs[i - 1]!.left, `${tag}: left to right is newest to oldest`)
+      if (s.w < s.h) for (let i = 1; i < m.thumbs.length; i++) assert.ok(m.thumbs[i]!.left > m.thumbs[i - 1]!.left, `${tag}: left to right is newest to oldest`)
+      // THE PILL STAYS IN THE PICTURE (review of #447): on a narrow box (sideways)
+      // it wraps inside it, and covers neither edge nor the report button.
+      const pill = (await page.evaluate(`(() => {
+        const r = (e) => e && (({ left, right, top, bottom }) => ({ left, right, top, bottom }))(e.getBoundingClientRect())
+        return { pill: r(document.querySelector('[data-scan-status]')), cam: r(document.querySelector('[data-scan-camera-view]')), report: r(document.querySelector('[data-scan-report-camera]')) }
+      })()`)) as Record<'pill' | 'cam' | 'report', { left: number; right: number; top: number; bottom: number } | null>
+      if (pill.pill && pill.cam) {
+        assert.ok(pill.pill.left >= pill.cam.left - 0.5 && pill.pill.right <= pill.cam.right + 0.5, `${tag}: the status pill is inside the camera (${JSON.stringify(pill)})`)
+        if (pill.report) {
+          const a = pill.pill, b = pill.report
+          assert.ok(!(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom), `${tag}: the status pill does not cover the report button`)
+        }
+      }
       const badges = (await page.evaluate(`(() => {
         const out = {}
         for (const b of document.querySelectorAll('[data-tray-badge]')) {
@@ -462,11 +489,12 @@ try {
       // The rest of the row, scrolled into view, so every badge is on record.
       await page.locator('[data-scan-tray]').evaluate((el) => {
         const from = el.querySelector<HTMLElement>('[data-tray-id="n-0"]')
-        el.scrollLeft = from ? from.offsetLeft - 14 : el.scrollWidth
+        if (el.getAttribute('data-scan-tray-layout') === 'grid') el.scrollTop = from ? from.offsetTop - 14 : el.scrollHeight
+        else el.scrollLeft = from ? from.offsetLeft - 14 : el.scrollWidth
       })
       await page.waitForTimeout(300)
       await page.screenshot({ path: path.join(outputDir, `scan-${tag}-tray-scrolled.png`) })
-      await page.locator('[data-scan-tray]').evaluate((el) => { el.scrollLeft = 0 })
+      await page.locator('[data-scan-tray]').evaluate((el) => { el.scrollLeft = 0; el.scrollTop = 0 })
       await page.waitForTimeout(200)
       // A TAP OPENS THE SHEET, with the row's editing in it.
       await page.locator('[data-tray-id="n-0"] button').tap()
@@ -480,6 +508,9 @@ try {
       assert.ok(pk, `${tag}: the picker opened`)
       const vh = page.viewportSize()!.height
       assert.ok(pk!.y >= 0 && pk!.y + Math.min(pk!.height, 120) <= vh, `${tag}: the picker is scrolled into view (top ${Math.round(pk!.y)}, viewport ${vh})`)
+      // Its heading is clear of the sheet's header (sideways the picker is taller than the body).
+      const bodyTop = await page.locator('[data-scan-tray-sheet] [data-picker]').evaluate((el) => (el.parentElement!.closest('.overflow-y-auto') as HTMLElement).getBoundingClientRect().top)
+      assert.ok(pk!.y >= bodyTop + 4, `${tag}: the picker's heading is below the sheet's header (picker ${Math.round(pk!.y)}, body ${Math.round(bodyTop)})`)
       await page.screenshot({ path: path.join(outputDir, `scan-${tag}-sheet-picker.png`) })
       await page.keyboard.press('Escape')
       await page.waitForTimeout(200)
