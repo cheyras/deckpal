@@ -351,8 +351,14 @@ function DeckRow({ card, offending, showVariant, onSet, onRemove, onOpen, onPin 
       </button>
       {/* Drawn small so the row stays a row; under a thumb each control gets a
           44px box (`touch-hit`) and the gaps open up enough that neighbouring
-          boxes barely meet, so a tap on − cannot land on Pin. */}
-      <div className="flex shrink-0 self-end items-center gap-[5px] pointer-coarse:gap-3 sm:self-auto">
+          boxes barely meet, so a tap on − cannot land on Pin.
+          On a phone the controls sit on their own line, and they start under
+          the card's name (thumb 37 + gap 10 = 47px) rather than hugging the
+          right edge: the right edge is where Deck-E's launcher floats, and a
+          right-aligned − / + / × passed under it on every scroll and sat there
+          at rest. Left-aligned, the cluster ends ~240px in, short of the
+          launcher on any phone width. From `sm` up the row is one line again. */}
+      <div className="ml-[47px] flex shrink-0 self-start items-center gap-[5px] pointer-coarse:gap-3 sm:ml-0 sm:self-auto">
         <button
           onClick={onPin}
           aria-label={card.pinExact ? `Allow equivalent printings for ${card.name}` : `Count only this exact printing of ${card.name}`}
