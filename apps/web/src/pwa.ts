@@ -107,10 +107,44 @@ async function requestPersistence(): Promise<void> {
   }
 }
 
+/** How often a page that stays open asks the server for a newer `sw.js`. */
+const UPDATE_CHECK_MS = 30 * 60 * 1000
+/** A return to the foreground re-checks at most this often. */
+const FOREGROUND_CHECK_MIN_MS = 60 * 1000
+
+/**
+ * Keep asking for a newer worker while the page stays open (2026-12-06).
+ *
+ * A browser checks `sw.js` when the worker registers and on some navigations,
+ * but this is a single-page app: route changes are not navigations, and an
+ * in-app web view (the Tack browser) or a phone that resumes a tab days later
+ * may never check at all. Without a check there is no `waiting` worker, so the
+ * update toast never appears. So: check when the page comes back to the
+ * foreground, and every half hour while it is visible.
+ */
+function watchForUpdates(reg: ServiceWorkerRegistration): void {
+  let last = Date.now()
+  const check = () => {
+    if (!navigator.onLine) return
+    last = Date.now()
+    // A failed check is harmless: the next one tries again.
+    reg.update().catch(() => {})
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - last > FOREGROUND_CHECK_MIN_MS) check()
+  })
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') check()
+  }, UPDATE_CHECK_MS)
+}
+
 export function registerPwa(): void {
   if (!('serviceWorker' in navigator)) return
   updateSW = registerSW({
     onNeedRefresh: emitRefresh,
+    onRegisteredSW: (_url, reg) => {
+      if (reg) watchForUpdates(reg)
+    },
     onOfflineReady: () => {
       if (import.meta.env.DEV) console.info('[pwa] app shell cached — offline ready')
     },

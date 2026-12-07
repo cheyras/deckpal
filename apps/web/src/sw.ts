@@ -13,8 +13,9 @@
 //            chat-open is instant and costs a 304 rather than ~600 KB.
 //   Anonymous cloud catalog GETs — NetworkFirst; private APIs stay NetworkOnly.
 //   API mutations (POST/PUT/PATCH/DELETE) — NetworkOnly, never cached (hard rule).
-//   Client-route navigations under /deckpal/ — fall back to the precached shell.
-import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from 'workbox-precaching'
+//   Client-route navigations under /deckpal/ — network first, falling back to
+//            the precached shell offline or on a slow network.
+import { precache, addRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from 'workbox-precaching'
 import { registerRoute, NavigationRoute } from 'workbox-routing'
 import { NetworkFirst, CacheFirst, NetworkOnly, StaleWhileRevalidate } from 'workbox-strategies'
 import { ExpirationPlugin } from 'workbox-expiration'
@@ -55,7 +56,12 @@ function isDirectArt(url: URL): boolean {
 
 // ── Tier 0: precache the app shell ────────────────────────────────────────────
 // __WB_MANIFEST is injected at build time with the hashed dist assets.
-precacheAndRoute(self.__WB_MANIFEST)
+// `precache` + `addRoute` rather than `precacheAndRoute`: the precache ROUTE is
+// added after the navigation route below, because workbox matches routes in
+// registration order and the precache route would otherwise answer a
+// navigation to `/` (index.html is precached) from the cache before the
+// network-first navigation handler ever saw it.
+precache(self.__WB_MANIFEST)
 cleanupOutdatedCaches()
 
 // ── SPA navigation fallback ───────────────────────────────────────────────────
@@ -84,11 +90,65 @@ const specialHeadersPattern = new RegExp(`^${BASE.replace(/[.*+?^${}()|[\]\\]/g,
 // Opening robots.txt, llms.txt or a sitemap in a browser this worker controls
 // must show the file, not the app: these are documents, never client routes.
 const documentFilePattern = /\.(?:xml|txt)(?:\?.*)?$/
+
+// ── Network first, precached shell as the fallback (2026-12-06) ──────────────
+// This used to answer EVERY navigation from the precached shell. With
+// `registerType: 'prompt'` a new worker only takes over when the user taps the
+// update toast, so a browser that never showed the toast — an in-app web view
+// such as the Tack browser, or any long-lived tab that never re-checked sw.js —
+// kept serving the old shell, and with it the old hashed chunks, for as long as
+// the old worker lived. The owner's 2026-12-06 Tack capture shows exactly that:
+// after a reload the app ran a `Decke-runtime-*.js` that the live site had
+// already stopped serving (404).
+//
+// Now the network answers first, so every load online gets the current
+// index.html, its current chunks and its own path's edge headers. The
+// precached shell is used only when the network fails, errors or is slower
+// than SHELL_NETWORK_TIMEOUT_MS — offline and flaky-network launches behave
+// as before.
+const SHELL_NETWORK_TIMEOUT_MS = 3500
+// The whole exchange is inside the timeout, not just the headers: `fetch()`
+// resolves when the headers arrive, so a body that stalls after them would
+// otherwise never fall back (Astra review of #439). And new HTML is only used
+// once its entry module(s) have loaded too: this worker's precache knows only
+// its own build, so a page of the NEXT build whose entry script then failed to
+// download (the connection dropped in between) would be a blank screen with no
+// way back. If the entry cannot be fetched, the cached shell of this build is
+// served instead, which boots. (Lazy chunks have their own recovery,
+// lazyRoute.ts.) Fetching the entry here also warms the HTTP cache the page
+// itself is about to read.
+const ENTRY_SCRIPT_RE = /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["']/gi
+const networkFirstShell = async (options: Parameters<typeof shellHandler>[0]): Promise<Response> => {
+  const { request } = options
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), SHELL_NETWORK_TIMEOUT_MS)
+  try {
+    const res = await fetch(request, { signal: ctl.signal })
+    // Only a real HTML document replaces the shell. A 5xx, an SSO redirect to
+    // a login page on another origin, or anything else falls back.
+    const ct = res.headers.get('content-type') ?? ''
+    if (res.ok && !res.redirected && ct.includes('text/html')) {
+      const html = await res.text()
+      const entries = [...html.matchAll(ENTRY_SCRIPT_RE)].map((m) => new URL(m[1]!, request.url).href)
+      const loaded = await Promise.all(entries.map((u) => fetch(u, { signal: ctl.signal }).then((r) => (r.ok ? r.arrayBuffer().then(() => true) : false), () => false)))
+      if (loaded.every(Boolean)) return new Response(html, { status: res.status, statusText: res.statusText, headers: res.headers })
+    }
+  } catch {
+    // Offline, aborted by the timeout, or a network error: use the shell.
+  } finally {
+    clearTimeout(timer)
+  }
+  return shellHandler(options)
+}
+
 registerRoute(
-  new NavigationRoute(shellHandler, {
+  new NavigationRoute(networkFirstShell, {
     denylist: [apiPattern, imgPattern, assetPattern, specialHeadersPattern, documentFilePattern],
   }),
 )
+
+// The precache route, now that the navigation route is registered ahead of it.
+addRoute()
 
 // ── SSO / non-JSON guard ─────────────────────────────────────────────────────
 // When behind an SSO proxy, an expired session turns an API fetch into a 302 to
