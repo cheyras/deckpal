@@ -356,9 +356,16 @@ function DeckRow({ card, offending, showVariant, onSet, onRemove, onOpen, onPin 
           the card's name (thumb 37 + gap 10 = 47px) rather than hugging the
           right edge: the right edge is where Deck-E's launcher floats, and a
           right-aligned − / + / × passed under it on every scroll and sat there
-          at rest. Left-aligned, the cluster ends ~240px in, short of the
-          launcher on any phone width. From `sm` up the row is one line again. */}
-      <div className="ml-[47px] flex shrink-0 self-start items-center gap-[5px] pointer-coarse:gap-3 sm:ml-0 sm:self-auto">
+          at rest. The indent gives way on the narrowest phones so the whole
+          cluster, "Pinned" and ×'s 44px touch box included, still ends ~7px
+          short of the launcher: 22px of page and row padding + INDENT + the
+          cluster's touch-box width (~208px with "Pinned") must stay within
+          100vw − 84px (the launcher's 56 + 20 inset, + 8). Full 47px from
+          360px up; 7px at 320px. From `sm` up the row is one line again.
+          `ms-` (logical) is for consistency only: the app has no RTL support,
+          and the launcher is pinned physically right, so in an RTL layout this
+          clearance would not hold and the row would need the mirror rule. */}
+      <div className="ms-[clamp(0px,calc(100vw_-_313px),47px)] flex shrink-0 self-start items-center gap-[5px] pointer-coarse:gap-3 sm:ms-0 sm:self-auto">
         <button
           onClick={onPin}
           aria-label={card.pinExact ? `Allow equivalent printings for ${card.name}` : `Count only this exact printing of ${card.name}`}
