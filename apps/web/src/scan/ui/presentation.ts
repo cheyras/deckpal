@@ -190,8 +190,19 @@ export interface Presentation {
   watchQuad(): Quad | null
   /** The episode as it stands, for the status line. */
   current(): CurrentEpisode | null
-  /** Leaving Step 1 (`forget: true`) or suspending (the bin expanded): back to IDLE. */
+  /** Leaving Step 1 (`forget: true`), or a capture removed: back to IDLE. */
   reset(opts?: { forget?: boolean }): void
+  /**
+   * Ticks stop for a while (a card's sheet is open over the camera, 2026-12-06)
+   * and will resume. The episode, its reference look and spot, and the last
+   * capture are KEPT, so the card still lying there when the sheet closes is
+   * compared with its reference and is not taken again; only the tick-to-tick
+   * state (the previous lock, the steady and vacant runs) is dropped, since the
+   * next tick does not follow the last one. A card swapped, or taken away, while
+   * the sheet was open reads as a break (or a vacancy) on the ticks that follow,
+   * as it would have live.
+   */
+  suspend(): void
 }
 
 interface Episode {
@@ -496,6 +507,16 @@ export function createPresentation(tuning: Partial<PresentationTuning> = {}): Pr
       prevLock = null
       steadyRun = 0
       vacant = 0
+    },
+
+    suspend() {
+      prevLock = null
+      steadyRun = 0
+      vacant = 0
+      if (episode) {
+        episode.softRun = 0
+        episode.elsewhereRun = 0
+      }
     },
   }
 }

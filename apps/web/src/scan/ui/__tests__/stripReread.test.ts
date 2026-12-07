@@ -175,6 +175,20 @@ describe('createStripRereads', () => {
     assert.deepEqual(h.readCalls, [])
   })
 
+  it('a capture that waited in the processing queue is read: its deadline runs from its start', async () => {
+    const h = harness([pair('083', '086'), pair('083', '086')])
+    h.r.open('cap-1', 7, 0)
+    h.tick({ now: 300 })
+    h.tick({ now: 600 })
+    h.tick({ now: 3000 })
+    // Shutter at 0, processing started at 9 s (two captures ahead of it).
+    const startedAt = 9_000
+    const own = read({ number: '082', denominator: '086', setCode: 'WHT' })
+    const out = await h.r.settle('cap-1', own, () => startedAt + 100, startedAt)
+    assert.equal(out?.number, '083', 'the frames were read, not dropped as late')
+    assert.deepEqual(h.readCalls, [0, 1])
+  })
+
   it('a capture never opened (OCR off) settles to its own read; drop forgets one', async () => {
     const h = harness([])
     const own = read()

@@ -1,7 +1,12 @@
-// The camera view — top ~55-60% of the stage (prototype.html's
-// `#camera-view`). Live video, the reticle + tracked-quad overlay, the
-// incoming stack docked on the right edge, a hint pill, and the permission-
+// The camera view — top of the stage (prototype.html's `#camera-view`). Live
+// video, the reticle + tracked-quad overlay, a hint pill, and the permission-
 // flow overlays (requesting/denied/error) ported from the previous Scan.tsx.
+//
+// NO STACK ON THE PICTURE (owner request 2026-12-06): captures fly straight
+// down to the tray under the camera (ScanTray.tsx); nothing parks on the
+// camera's right edge any more. `stackItems` is optional and the scan route
+// passes none; only the hand-off motion fixture (tests/browser/
+// scanReviewMotionFixture.tsx) still draws the old stack.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/Icon'
 import { DURATION as TOKENS, EASE as TOKEN_EASE } from '../../lib/motion'
@@ -63,12 +68,10 @@ export function CameraStage({
   onStatusAction?: (id: StatusActionId) => void
   /** The capture the pill's "Scanned ✓" is about: its tray thumbnail is ringed. */
   currentEpisodeId?: string | null
-  /** Captures still waiting on a verdict, plus the one or two showing theirs on
-   *  the way out. Nothing in the stack is interactive — the 2026-09-06 ruling
-   *  sends every settled capture down to the list, where the reader acts on it —
-   *  so this component passes the items through and nothing else. */
-  stackItems: StackItem[]
-  onStackNodeRef: (id: string, el: HTMLDivElement | null) => void
+  /** The old on-picture stack (IncomingStack). Not drawn when absent, which is
+   *  how the scan route uses this component since 2026-12-06 (the tray). */
+  stackItems?: StackItem[]
+  onStackNodeRef?: (id: string, el: HTMLDivElement | null) => void
   onRetry: () => void
   onReportCamera: () => void
   /**
@@ -224,7 +227,7 @@ export function CameraStage({
           </svg>
         )}
         {live && <QuadOverlay state={engineState} box={box} />}
-        {live && <IncomingStack items={stackItems} onNodeRef={onStackNodeRef} currentEpisodeId={currentEpisodeId} />}
+        {live && stackItems && onStackNodeRef && <IncomingStack items={stackItems} onNodeRef={onStackNodeRef} currentEpisodeId={currentEpisodeId} />}
 
         {live && (
           <>

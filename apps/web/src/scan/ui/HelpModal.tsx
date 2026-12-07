@@ -20,12 +20,12 @@ export function HelpModal({ onClose, voice = false }: { onClose: () => void; voi
         <section className="flex flex-col gap-[6px]">
           <h3 className="text-[13px] font-bold uppercase tracking-wide text-text-muted">1. Scan</h3>
           <p>
-            Keep presenting cards — each capture flies into the stack at the edge of the camera while it's identified,
-            then drops into the list below. Every scan is its own row, so two copies of a card can be two different
-            printings. Not sure the match is right? Tap <b className="text-text-primary">wrong card?</b> on any
-            row to pick from the next-closest guesses, or flag it for review with the{' '}
-            <Icon name="bug" size={13} className="inline-block align-[-2px]" /> report button. You can also expand the
-            list to full screen at any time to look it over without stopping the camera.
+            Keep presenting cards — each capture drops into the tray under the camera, newest on the left. A grey
+            clock means it is waiting its turn, a spinner that it is being identified, a green tick that it is done; an
+            amber question mark needs you to say which card, and a blue mark needs a printing picked. Every scan is its
+            own card, so two copies can be two different printings. Tap any card in the tray to fix it: pick the right
+            card or printing, change the count, remove it, or flag it for review with the{' '}
+            <Icon name="bug" size={13} className="inline-block align-[-2px]" /> report button.
           </p>
         </section>
 

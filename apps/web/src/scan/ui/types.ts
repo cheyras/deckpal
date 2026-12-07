@@ -59,6 +59,8 @@ export interface StackItem {
   identity: IdentityState
   /** Its courier is still on the way to the tray: the slot holds its place, hidden (handoff.ts). */
   arriving?: boolean
+  /** Waiting its turn in the processing queue (processingQueue.ts): captured, not yet being identified. */
+  queued?: boolean
 }
 
 /**

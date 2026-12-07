@@ -1,10 +1,11 @@
 // The scan step's layout on a phone (2026-12-05, WI-3: "the camera fills the
-// phone's width"; the follow-up the same day: "always at least 2 full list
-// rows"; 2026-12-06: "the top of the scanner camera pane is getting put behind
-// the top bar of the app", with Verify cut off at the bottom of the screen).
+// phone's width"; 2026-12-06: "the top of the scanner camera pane is getting
+// put behind the top bar of the app", with Verify cut off at the bottom of the
+// screen; the same day the list under the camera became the TRAY, one row of
+// thumbnails, coords.ts SCAN_TRAY_PX).
 //
 // Mounts the real /scan route (scanLayoutFixture.tsx: AppShell's header with
-// its safe-area padding, Deck-E's launcher, three rows in the list so the
+// its safe-area padding, Deck-E's launcher, three rows in the tray so the
 // Verify bar shows: ?seed=3) under Chromium's fake camera fed from a file, once with a
 // PORTRAIT 1080×1920 stream and once with a LANDSCAPE 1920×1080 one (what an
 // iPhone may deliver; the frame draws the canonical square's reticle, so the
@@ -19,7 +20,7 @@
 //     with RETICLE_CLEAR_PX to spare, and so below the header,
 //   - the Verify bar is wholly inside window.visualViewport, and the button's
 //     middle is the button (nothing laid over it, Deck-E included),
-//   - the list keeps its two-row floor (SCAN_LIST_FLOOR_PX),
+//   - the tray is SCAN_TRAY_PX tall and wholly on screen,
 //   - the camera is as wide as the reticle allows (bars only when needed),
 //     and no side bars where the column is tall enough for the square,
 //   - the box does not change when the first row lands (cards=0 vs 3),
@@ -37,7 +38,7 @@ import path from 'node:path'
 import { chromium, type Browser } from 'playwright'
 import tailwindcss from '../../apps/web/node_modules/@tailwindcss/vite/dist/index.mjs'
 import { createServer } from '../../apps/web/node_modules/vite/dist/node/index.js'
-import { canonicalSquareMap, cameraBox, RETICLE_CLEAR_PX, RETICLE_SPAN_FRAC, SCAN_LIST_FLOOR_PX } from '../../apps/web/src/scan/ui/coords'
+import { canonicalSquareMap, cameraBox, RETICLE_CLEAR_PX, RETICLE_SPAN_FRAC, SCAN_TRAY_PX } from '../../apps/web/src/scan/ui/coords'
 import { CANONICAL_SIZE, reticleForAspect } from '../../apps/web/src/scan/engine/frame'
 
 const root = process.cwd()
@@ -46,6 +47,8 @@ const outputDir = path.join(process.env.TEST_ARTIFACT_DIR ? path.join(process.en
 await mkdir(outputDir, { recursive: true })
 const fixture = path.join(root, 'tests/browser/scanLayoutFixture.tsx')
 let printingsOk = false
+/** After `/__cards-404`, a card's details are not found (the details sheet shows its error state). */
+let cardsGone = false
 const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Scan layout</title><div id="root"></div><script type="module" src="/@fs/${fixture}"></script>`
 const server = await createServer({
   root: path.join(root, 'apps/web'), configFile: false, appType: 'custom', logLevel: 'error',
@@ -65,6 +68,8 @@ const server = await createServer({
     // card, except sv1-2, which fails until `/__printings-ok` is hit (the retry).
     const cardMatch = /^(?:\/deckpal)?\/api\/cards\/([^/?]+)/.exec(req.url ?? '')
     if (req.url === '/__printings-ok') { printingsOk = true; res.writeHead(204); res.end(); return }
+    if (req.url === '/__cards-404' || req.url === '/__cards-ok') { cardsGone = req.url === '/__cards-404'; res.writeHead(204); res.end(); return }
+    if (cardMatch && cardsGone) { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{}'); return }
     if (cardMatch) {
       if (cardMatch[1] === 'sv1-2' && !printingsOk) { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{}'); return }
       res.writeHead(200, { 'content-type': 'application/json' })
@@ -123,7 +128,7 @@ const sizes: Size[] = [
 ]
 /** The longest text-only status lines (statusLine.ts, O6). */
 const LONG_LINES = [
-  '9 scans need you — they’re in the list below',
+  '9 scans need you — tap them in the tray',
   'Same card again · kept as a copy',
   'Scanned ✓ Ciphermaniac’s Codebreaking',
   'Got it — Basic Lightning Energy',
@@ -136,7 +141,8 @@ interface Measure {
   wrap: Rect | null
   cam: Rect | null
   stream: { w: number; h: number }
-  list: Rect | null
+  tray: Rect | null
+  trayEmpty: boolean
   bar: Rect | null
   barButton: Rect | null
   barHit: boolean
@@ -183,7 +189,8 @@ async function run(browser: Browser, stream: string, s: Size, cards: number): Pr
       wrap: box(wrap),
       cam: r('[data-scan-camera-view]'),
       stream: { w: video ? video.videoWidth : 0, h: video ? video.videoHeight : 0 },
-      list: box(wrap && wrap.nextElementSibling),
+      tray: r('[data-scan-tray]'),
+      trayEmpty: !!document.querySelector('[data-scan-tray-empty]'),
       bar: r('[data-fab-bar]'),
       barButton: box(btn),
       barHit: !!(hit && btn && btn.contains(hit)),
@@ -211,7 +218,7 @@ async function run(browser: Browser, stream: string, s: Size, cards: number): Pr
   const rnd = (o: object | null) => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'number' ? Math.round(v * 10) / 10 : v]))
   report[tag] = {
     note: s.note, cards, stream: m.stream, vv: rnd(m.vv), headerBottom: m.header && Math.round(m.header.bottom * 10) / 10, cam: rnd(m.cam), bars,
-    reticle: rnd(reticle), list: m.list && Math.round(m.list.height), bar: rnd(m.bar), barHit: m.barHit, fab: rnd(m.fab), title: m.title, status: m.status,
+    reticle: rnd(reticle), tray: m.tray && Math.round(m.tray.height), bar: rnd(m.bar), barHit: m.barHit, fab: rnd(m.fab), title: m.title, status: m.status,
   }
   await page.screenshot({ path: path.join(outputDir, `scan-${tag}.png`) })
   if (phone) {
@@ -233,7 +240,10 @@ async function run(browser: Browser, stream: string, s: Size, cards: number): Pr
       if (slotH >= m.vw) check(bars && bars.left <= 1 && bars.right <= 1, `${tag}: no side bars where the square fits (${JSON.stringify(bars)})`)
       check(Math.abs(cameraBox(m.vw, slotH, true).width - m.cam.width) <= 1, `${tag}: the box is cameraBox of its slot`)
     }
-    check(m.list && m.list.height >= SCAN_LIST_FLOOR_PX - 1, `${tag}: two full list rows fit under the camera (${m.list?.height}px, floor ${SCAN_LIST_FLOOR_PX})`)
+    check(m.tray && Math.abs(m.tray.height - SCAN_TRAY_PX) <= 1, `${tag}: the tray is ${SCAN_TRAY_PX}px (${m.tray?.height})`)
+    check(m.tray && m.tray.bottom <= m.vv.bottom + 0.5, `${tag}: the tray is on screen`)
+    if (!cards) check(m.trayEmpty, `${tag}: an empty tray says what it is for`)
+    check(m.tray && m.cam && m.tray.top >= m.cam.bottom - 0.5, `${tag}: the tray is under the camera`)
     if (cards) {
       check(m.bar && m.barButton, `${tag}: the Verify bar is shown`)
       if (m.bar && m.barButton) {
@@ -269,6 +279,56 @@ async function run(browser: Browser, stream: string, s: Size, cards: number): Pr
   return { tag, m }
 }
 
+/**
+ * The camera box under the LIST, before the tray (main at 1c409b19, #442's
+ * measurements): height in px with rows. The tray must beat each of these.
+ */
+const BEFORE_SEEDED: Record<string, number> = { '428x781': 233, '428x845': 297, '390x664': 116, '390x844': 296, '844x390': 74 }
+/** The page's measurements with a tray and the Verify bar showing. */
+const measureSeeded = `(() => {
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight
+  const bar = document.querySelector('[data-fab-bar]').getBoundingClientRect()
+  const btn = document.querySelector('[data-fab-bar] button')
+  const bb = btn.getBoundingClientRect()
+  const hit = document.elementFromPoint(bb.left + bb.width / 2, bb.top + bb.height / 2)
+  const head = document.querySelector('[data-fixture-header]').getBoundingClientRect()
+  const cam = document.querySelector('[data-scan-camera-view]') || document.querySelector('[data-scan-camera-wrap]')
+  const cb = cam.getBoundingClientRect()
+  const tray = document.querySelector('[data-scan-tray]')
+  const tb = tray.getBoundingClientRect()
+  const thumbs = [...tray.querySelectorAll('[data-tray-id]')].map((e) => { const r = e.getBoundingClientRect(); return { id: e.getAttribute('data-tray-id'), state: e.getAttribute('data-tray-state'), kind: e.getAttribute('data-tray-kind'), left: r.left, top: r.top, width: r.width, height: r.height } })
+  return { vh, vw: window.innerWidth, barTop: bar.top, barBottom: bar.bottom, btnBottom: bb.bottom, tappable: !!hit && (hit === btn || btn.contains(hit)), label: btn.textContent, headerBottom: head.bottom, camTop: cb.top, camLeft: cb.left, camW: cb.width, camH: cb.height, trayTop: tb.top, trayBottom: tb.bottom, trayLeft: tb.left, camRight: cb.right, trayH: tb.height, trayScrollH: tray.scrollHeight, trayClientH: tray.clientHeight, thumbs }
+})()`
+interface Seeded {
+  vh: number; vw: number; barTop: number; barBottom: number; btnBottom: number; tappable: boolean; label: string; headerBottom: number
+  camTop: number; camLeft: number; camW: number; camH: number; trayTop: number; trayBottom: number; trayLeft: number; camRight: number; trayH: number; trayScrollH: number; trayClientH: number
+  thumbs: { id: string; state: string; kind: string; left: number; top: number; width: number; height: number }[]
+}
+/** The invariants every seeded page keeps: the Verify bar, the header, the reticle, and a one-row tray. */
+function assertSeeded(tag: string, m: Seeded) {
+  assert.ok(m.barBottom <= m.vh + 0.5, `${tag}: the Verify bar is inside the viewport (bottom ${m.barBottom} of ${m.vh})`)
+  assert.ok(m.tappable, `${tag}: a tap on "${m.label}" lands on the button`)
+  assert.ok(m.camTop >= m.headerBottom - 0.5, `${tag}: the camera starts below the header (${m.camTop} vs ${m.headerBottom})`)
+  assert.ok(m.camW * RETICLE_SPAN_FRAC + 2 * RETICLE_CLEAR_PX <= m.camH + 1, `${tag}: the whole reticle is on screen`)
+  assert.ok(Math.abs(m.trayH - SCAN_TRAY_PX) <= 1, `${tag}: the tray is ${SCAN_TRAY_PX}px (${m.trayH})`)
+  assert.ok(m.trayBottom <= m.barTop + 0.5, `${tag}: the tray sits above the Verify bar`)
+  if (m.vw > m.vh) {
+    // SIDEWAYS: the tray is a panel beside the camera; the camera has the
+    // column's height, under no title row.
+    assert.ok(m.trayLeft >= m.camRight - 0.5, `${tag}: sideways, the tray is beside the camera, not under it`)
+    assert.ok(m.camH >= m.barTop - m.headerBottom - 44 - 1, `${tag}: sideways, the camera has the column's height (${Math.round(m.camH)})`)
+  } else {
+    assert.ok(m.camLeft <= 1 && m.camW >= m.vw - 1, `${tag}: the camera spans the column (${Math.round(m.camW)} of ${m.vw})`)
+    assert.ok(m.trayTop >= m.camTop + m.camH - 0.5, `${tag}: the tray is under the camera, not over it`)
+    // NO BAND between the capture bar and the strip (review of #447).
+    assert.ok(m.trayTop - (m.camTop + m.camH + 44) <= 1.5, `${tag}: the tray sits right under the capture bar (gap ${Math.round(m.trayTop - (m.camTop + m.camH + 44))})`)
+  }
+  // ONE ROW: every thumbnail on the same line, nothing to scroll vertically.
+  const tops = new Set(m.thumbs.map((t) => Math.round(t.top)))
+  assert.equal(tops.size, 1, `${tag}: the tray is one row (tops ${[...tops].join(',')})`)
+  assert.ok(m.trayScrollH <= m.trayClientH + 1, `${tag}: the tray does not scroll vertically`)
+  for (const t of m.thumbs) assert.ok(t.top >= m.trayTop && t.top + t.height <= m.trayBottom + 0.5, `${tag}: thumbnail ${t.id} is whole inside the tray`)
+}
 try {
   for (const [name, w, h] of [['portrait', 1080, 1920], ['landscape', 1920, 1080]] as const) {
     const file = await streamFile(w, h)
@@ -287,53 +347,170 @@ try {
       await browser.close()
     }
   }
-  // THE VERIFY BAR WITH A BATCH IN THE LIST (2026-12-06). The owner could not
+  // THE VERIFY BAR WITH A BATCH IN THE TRAY (2026-12-06). The owner could not
   // commit a big scan: "Verify (N)" sat under the bottom of the screen. With rows
-  // seeded, at the visible sizes of an iPhone in Safari, assert that the bar is
-  // inside the viewport and that a tap at its centre lands on its button, that the
-  // camera starts at or below the app header, and that the reticle stays whole.
-  const seededSizes = [{ w: 428, h: 781 }, { w: 428, h: 845 }, { w: 390, h: 664 }, { w: 390, h: 844 }]
+  // seeded, at the visible sizes of an iPhone in Safari (and one turned
+  // sideways), assert that the bar is inside the viewport and that a tap at its
+  // centre lands on its button, that the camera starts at or below the app
+  // header, that the reticle stays whole, and that the tray is one row of
+  // SCAN_TRAY_PX by the bar.
+  const seededSizes = [{ w: 428, h: 781 }, { w: 428, h: 845 }, { w: 390, h: 664 }, { w: 390, h: 844 }, { w: 844, h: 390 }]
   const browser2 = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
   try {
     for (const s of seededSizes) {
       const context = await browser2.newContext({ viewport: { width: s.w, height: s.h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ['camera'] })
       const page = await context.newPage()
+      // The empty tray at the same size and scale, for the record.
+      await page.goto(url)
+      await page.waitForTimeout(1500)
+      await page.waitForSelector('[data-scan-tray-empty]', { timeout: 60_000 })
+      await page.waitForTimeout(1200)
+      await page.screenshot({ path: path.join(outputDir, `scan-empty-${s.w}x${s.h}-dsf2.png`) })
+      const emptyCamH = await page.locator('[data-scan-camera-view]').evaluate((e) => e.getBoundingClientRect().height)
       await page.goto(`${url}?seed=12`)
       await page.waitForTimeout(1500)
       await page.waitForSelector('[data-fab-bar] button', { timeout: 60_000 })
       await page.waitForTimeout(1500)
-      const m = (await page.evaluate(`(() => {
-        const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight
-        const bar = document.querySelector('[data-fab-bar]').getBoundingClientRect()
-        const btn = document.querySelector('[data-fab-bar] button')
-        const bb = btn.getBoundingClientRect()
-        const hit = document.elementFromPoint(bb.left + bb.width / 2, bb.top + bb.height / 2)
-        const head = document.querySelector('[data-fixture-header]').getBoundingClientRect()
-        const cam = document.querySelector('[data-scan-camera-view]') || document.querySelector('[data-scan-camera-wrap]')
-        const cb = cam.getBoundingClientRect()
-        return { vh, barTop: bar.top, barBottom: bar.bottom, btnBottom: bb.bottom, tappable: !!hit && (hit === btn || btn.contains(hit)), label: btn.textContent, headerBottom: head.bottom, camTop: cb.top, camW: cb.width, camH: cb.height }
-      })()`)) as { vh: number; barTop: number; barBottom: number; btnBottom: number; tappable: boolean; label: string; headerBottom: number; camTop: number; camW: number; camH: number }
+      const m = (await page.evaluate(measureSeeded)) as Seeded
       const tag = `seeded-${s.w}x${s.h}`
-      report[tag] = m
+      report[tag] = { ...m, thumbs: m.thumbs.length }
       await page.screenshot({ path: path.join(outputDir, `scan-${tag}.png`) })
-      check(m.barBottom <= m.vh + 0.5, `${tag}: the Verify bar is inside the viewport (bottom ${m.barBottom} of ${m.vh})`)
-      check(m.tappable, `${tag}: a tap on "${m.label}" lands on the button`)
-      check(m.camTop >= m.headerBottom - 0.5, `${tag}: the camera starts below the header (${m.camTop} vs ${m.headerBottom})`)
-      check(m.camW * RETICLE_SPAN_FRAC + 2 * RETICLE_CLEAR_PX <= m.camH + 1, `${tag}: the whole reticle is on screen`)
-      // EVERY NAMED ROW GETS A PRINTING CONTROL (2026-12-06). The seeded rows land
-      // with no printings, as a row the printed-number ladder corrected used to stay;
-      // each must load them and show a picker, or say they failed and offer a retry.
+      assertSeeded(tag, m)
+      assert.equal(m.thumbs.length, 12, `${tag}: twelve thumbnails`)
+      assert.ok(Math.abs(m.camH - emptyCamH) <= 1, `${tag}: the camera is the same size with and without scans (${emptyCamH} vs ${m.camH})`)
+      assert.ok(m.camH >= BEFORE_SEEDED[`${s.w}x${s.h}`]!, `${tag}: the camera is bigger than under the list (${Math.round(m.camH)} vs ${BEFORE_SEEDED[`${s.w}x${s.h}`]})`)
+      ;(report[tag] as Record<string, unknown>).camBox = `${Math.round(m.camW)}x${Math.round(m.camH)}`
+      // EVERY NAMED ROW GETS ITS PRINTINGS (2026-12-06, PR #443). The seeded rows
+      // land with no printings, as a row the printed-number ladder corrected used
+      // to stay; each must load them (no thumbnail left "processing"), and the one
+      // whose load fails must say so in its sheet and offer a retry that works.
       if (s.w === 428 && s.h === 845) {
-        await page.locator('[aria-label="Expand the card list to full screen"]').click()
-        page.on('request', (r) => { if (r.url().includes('/cards/')) console.log('REQ', r.url()) }); page.on('console', (m) => { if (/card|print/i.test(m.text())) console.log('CONSOLE', m.text().slice(0, 200)) }); await page.waitForFunction(() => document.querySelectorAll('[data-printing="needs-pick"]').length === 11, null, { timeout: 15_000 }).catch(async () => console.log('STATES', await page.evaluate(`[...document.querySelectorAll('[data-printing]')].map((e) => e.getAttribute('data-printing')).join(',')`)))
-        const states = (await page.evaluate(`(() => [...document.querySelectorAll('[data-printing]')].map((e) => e.getAttribute('data-printing')))()`)) as string[]
-        assert.equal(states.filter((x) => x === 'failed').length, 1, `one row says its printings failed (${states.join(',')})`)
-        assert.equal(states.length, 12, `every row has a printing control (${states.length} of 12)`)
-        await page.screenshot({ path: path.join(outputDir, 'scan-printings-loaded.png') })
+        await page.waitForFunction(() => document.querySelectorAll('[data-tray-state="needs-printing"]').length === 12, null, { timeout: 15_000 })
+        const failedId = 'seed-1' // sv1-2: its printings fail until /__printings-ok
+        await page.locator(`[data-tray-id="${failedId}"] button`).tap()
+        await page.waitForSelector('[data-scan-tray-sheet] [data-printing="failed"]', { timeout: 10_000 })
+        await page.screenshot({ path: path.join(outputDir, 'scan-sheet-printings-failed.png') })
         await page.request.get(`${url}__printings-ok`)
-        await page.locator('[data-printing="failed"] button').click()
-        await page.waitForFunction(() => document.querySelectorAll('[data-printing="needs-pick"]').length === 12, null, { timeout: 15_000 })
-        ;(report[tag] as Record<string, unknown>).printings = 'all 12 rows: picker shown; the failed one recovered on Retry'
+        await page.locator('[data-scan-tray-sheet] [data-printing="failed"] button').tap()
+        await page.waitForSelector('[data-scan-tray-sheet] [data-printing="needs-pick"] select', { timeout: 15_000 })
+        // Picking the printing in the sheet is what turns the thumbnail done.
+        await page.locator('[data-scan-tray-sheet] [data-printing="needs-pick"] select').selectOption('2')
+        await page.waitForSelector(`[data-tray-id="${failedId}"][data-tray-state="done"]`, { timeout: 5_000 })
+        ;(report[tag] as Record<string, unknown>).printings = 'all 12 rows loaded their printings; the failed one recovered on Retry in its sheet and turned done on a pick'
+      }
+      await context.close()
+    }
+
+    // A TRAY IN EVERY STATE (`?tray=mixed`): two captures waiting their turn, two
+    // being identified, done rows, a row that needs the reader, two that need a
+    // printing, an open family, and a "same card again". Each badge is drawn;
+    // the newest is at the left; queued is calm (not red or amber); a tap on a row
+    // opens its sheet, and a tap on a capture still being worked on does not.
+    for (const s of seededSizes) {
+      const context = await browser2.newContext({ viewport: { width: s.w, height: s.h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ['camera'] })
+      const page = await context.newPage()
+      await page.goto(`${url}?tray=mixed`)
+      await page.waitForTimeout(1500)
+      await page.waitForSelector('[data-scan-tray] [data-tray-id]', { timeout: 60_000 })
+      await page.waitForTimeout(1500)
+      const m = (await page.evaluate(measureSeeded)) as Seeded
+      const tag = `mixed-${s.w}x${s.h}`
+      await page.screenshot({ path: path.join(outputDir, `scan-${tag}.png`) })
+      assertSeeded(tag, m)
+      assert.equal(m.thumbs.length, 12, `${tag}: twelve thumbnails`)
+      // Newest at the left: the fixture's captures are newest, q-1 the very newest.
+      const order = m.thumbs.map((t) => t.id)
+      assert.deepEqual(order.slice(0, 5), ['q-1', 'q-0', 'p-1', 'p-0', 'd-0'], `${tag}: newest at the left (${order.join(',')})`)
+      for (let i = 1; i < m.thumbs.length; i++) assert.ok(m.thumbs[i]!.left > m.thumbs[i - 1]!.left, `${tag}: left to right is newest to oldest`)
+      const badges = (await page.evaluate(`(() => {
+        const out = {}
+        for (const b of document.querySelectorAll('[data-tray-badge]')) {
+          const st = getComputedStyle(b)
+          const r = b.getBoundingClientRect()
+          const k = b.getAttribute('data-tray-badge')
+          out[k] = out[k] || { count: 0, bg: st.backgroundColor, w: r.width, h: r.height, hasGlyph: !!b.querySelector('svg, span') }
+          out[k].count++
+        }
+        out.repeat = document.querySelectorAll('[data-tray-repeat]').length
+        return out
+      })()`)) as Record<string, { count: number; bg: string; w: number; h: number; hasGlyph: boolean }> & { repeat: number }
+      report[tag] = { ...m, thumbs: order, badges }
+      for (const [state, n] of [['queued', 2], ['processing', 2], ['done', 4], ['needs-you', 1], ['needs-printing', 3]] as const) {
+        assert.equal(badges[state]?.count, n, `${tag}: ${n} "${state}" badge(s) (${JSON.stringify(badges[state])})`)
+        assert.ok(badges[state]!.w >= 20 && badges[state]!.hasGlyph, `${tag}: the "${state}" badge is legible`)
+      }
+      assert.equal(badges.repeat, 1, `${tag}: the "same card again" badge`)
+      // NO TWO BADGES OVERLAP, a neighbour's state badge included.
+      const clash = await page.evaluate(() => {
+        const rs = Array.from(document.querySelectorAll('[data-tray-badge], [data-tray-repeat]')).map((e) => e.getBoundingClientRect())
+        for (let i = 0; i < rs.length; i++)
+          for (let j = i + 1; j < rs.length; j++) {
+            const a = rs[i]!, b = rs[j]!
+            if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) return [i, j]
+          }
+        return null
+      })
+      assert.equal(clash, null, `${tag}: tray badges overlap (${JSON.stringify(clash)})`)
+      // QUEUED IS CALM: a grey, never red or amber. Low saturation is the test.
+      const [r, g, b] = (badges.queued!.bg.match(/[\d.]+/g) ?? []).map(Number)
+      const max = Math.max(r!, g!, b!), min = Math.min(r!, g!, b!)
+      assert.ok(max - min <= 40, `${tag}: the queued badge is neutral, not a warning colour (${badges.queued!.bg})`)
+      assert.notEqual(badges.queued!.bg, badges['needs-you']!.bg, `${tag}: queued and needs-you differ`)
+      assert.notEqual(badges.done!.bg, badges['needs-you']!.bg, `${tag}: confident and needs-you differ`)
+      // A capture still being worked on is not a button.
+      assert.equal(await page.locator('[data-tray-id="q-1"] button').count(), 0, `${tag}: a queued capture has nothing to open`)
+      // The rest of the row, scrolled into view, so every badge is on record.
+      await page.locator('[data-scan-tray]').evaluate((el) => {
+        const from = el.querySelector<HTMLElement>('[data-tray-id="n-0"]')
+        el.scrollLeft = from ? from.offsetLeft - 14 : el.scrollWidth
+      })
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: path.join(outputDir, `scan-${tag}-tray-scrolled.png`) })
+      await page.locator('[data-scan-tray]').evaluate((el) => { el.scrollLeft = 0 })
+      await page.waitForTimeout(200)
+      // A TAP OPENS THE SHEET, with the row's editing in it.
+      await page.locator('[data-tray-id="n-0"] button').tap()
+      await page.waitForSelector('[data-scan-tray-sheet] [data-entry-state="needs-input"]', { timeout: 10_000 })
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: path.join(outputDir, `scan-${tag}-sheet-needs-you.png`) })
+      // Its picker opens in the sheet.
+      await page.locator('[data-scan-tray-sheet] button', { hasText: 'pick a match' }).tap()
+      await page.waitForTimeout(400)
+      const pk = await page.locator('[data-scan-tray-sheet] [data-picker]').boundingBox()
+      assert.ok(pk, `${tag}: the picker opened`)
+      const vh = page.viewportSize()!.height
+      assert.ok(pk!.y >= 0 && pk!.y + Math.min(pk!.height, 120) <= vh, `${tag}: the picker is scrolled into view (top ${Math.round(pk!.y)}, viewport ${vh})`)
+      await page.screenshot({ path: path.join(outputDir, `scan-${tag}-sheet-picker.png`) })
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(200)
+      await page.keyboard.press('Escape')
+      await page.waitForSelector('[data-scan-tray-sheet]', { state: 'detached', timeout: 5_000 })
+      // A printing to pick, in the sheet.
+      await page.locator('[data-tray-id="pp-0"] button').tap()
+      await page.waitForSelector('[data-scan-tray-sheet] [data-printing="needs-pick"] select', { timeout: 10_000 })
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: path.join(outputDir, `scan-${tag}-sheet-printing.png`) })
+      ;(report[tag] as Record<string, unknown>).sheet = 'opens on a tap; needs-you shows its picker, needs-printing its select'
+      // ESCAPE CLOSES ONLY THE TOP SHEET (review of #447): card details opened
+      // from a row's sheet close on Escape and leave the row's sheet open.
+      if (s.w === 428 && s.h === 845) {
+        await page.keyboard.press('Escape')
+        await page.waitForSelector('[data-scan-tray-sheet]', { state: 'detached', timeout: 5_000 })
+        await page.locator('[data-tray-id="d-0"] button').tap()
+        await page.waitForSelector('[data-scan-tray-sheet] img', { timeout: 10_000 })
+        await page.waitForTimeout(400)
+        await page.request.get(`${url}__cards-404`)
+        await page.locator('[data-scan-tray-sheet] img').first().click()
+        await page.waitForFunction(() => document.querySelectorAll('[role="dialog"][aria-modal="true"]').length === 2, null, { timeout: 10_000 })
+        await page.waitForTimeout(400)
+        await page.keyboard.press('Escape')
+        await page.waitForFunction(() => document.querySelectorAll('[role="dialog"][aria-modal="true"]').length === 1, null, { timeout: 5_000 })
+        await page.waitForTimeout(400)
+        check((await page.locator('[data-scan-tray-sheet]').count()) === 1, `${tag}: Escape on card details leaves the row's sheet open`)
+        await page.keyboard.press('Escape')
+        await page.waitForSelector('[data-scan-tray-sheet]', { state: 'detached', timeout: 5_000 })
+        await page.request.get(`${url}__cards-ok`)
+        ;(report[tag] as Record<string, unknown>).escape = 'closes the top sheet only'
       }
       await context.close()
     }
@@ -385,6 +562,39 @@ try {
     }
   } finally {
     await browser3.close()
+  }
+  // THE TRAY HOLDS STILL UNDER A READER LOOKING AT OLDER CARDS (review of
+  // #447). Scrolled right, a new capture landing at the left must not slide the
+  // thumbnail in view away; at the start, the strip stays at the start so the
+  // newest is in view.
+  const browser4 = await chromium.launch()
+  try {
+    const context = await browser4.newContext({ viewport: { width: 390, height: 300 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+    const page = await context.newPage()
+    await page.goto(`${url}?tray=alone`)
+    await page.waitForTimeout(1500)
+    await page.waitForSelector('[data-scan-tray] [data-tray-id="t-10"]', { timeout: 60_000 })
+    const leftOf = (id: string) => page.locator(`[data-tray-id="${id}"]`).evaluate((e) => e.getBoundingClientRect().left)
+    await page.locator('[data-scan-tray]').evaluate((el) => { el.scrollLeft = (el.querySelector('[data-tray-id="t-10"]') as HTMLElement).offsetLeft - 14 })
+    await page.waitForTimeout(200)
+    const before = await leftOf('t-10')
+    for (let i = 0; i < 3; i++) {
+      await page.evaluate(() => (window as unknown as { __trayPush: () => void }).__trayPush())
+      await page.waitForTimeout(80)
+    }
+    await page.waitForTimeout(400)
+    const after = await leftOf('t-10')
+    check(Math.abs(after - before) <= 1, `tray: scrolled to older thumbnails, new captures leave the one in view where it is (${before} → ${after})`)
+    await page.locator('[data-scan-tray]').evaluate((el) => { el.scrollLeft = 0 })
+    await page.waitForTimeout(200)
+    await page.evaluate(() => (window as unknown as { __trayPush: () => void }).__trayPush())
+    await page.waitForTimeout(400)
+    const sl = await page.locator('[data-scan-tray]').evaluate((el) => el.scrollLeft)
+    check(sl === 0, `tray: at the start, a new capture keeps the strip at the start (${sl})`)
+    report.trayAnchor = { before, after, startScroll: sl }
+    await context.close()
+  } finally {
+    await browser4.close()
   }
 } finally {
   await writeFile(path.join(outputDir, 'layout.json'), JSON.stringify({ report, failures }, null, 2))

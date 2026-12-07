@@ -14,6 +14,11 @@ import { PrimaryActionBar } from '../scan/ui/PrimaryActionBar'
 import { UploadFallback } from '../scan/ui/UploadFallback'
 import { SwipeReview } from '../scan/ui/SwipeReview'
 import { HelpModal } from '../scan/ui/HelpModal'
+import { ScanTray } from '../scan/ui/ScanTray'
+import { FeedEntryCard } from '../scan/ui/FeedEntryCard'
+import { trayItems } from '../scan/ui/tray'
+import { createProcessingQueue, type ProcessingQueue } from '../scan/ui/processingQueue'
+import { Sheet } from '../components/ui/Sheet'
 import { planCommit, writeCommit, type PlannedCommit } from '../scan/ui/commit'
 import { isDefiniteRefusal, newCommitAttempt } from '../lib/commitKey'
 import {
@@ -67,7 +72,7 @@ import {
   withTimeout,
 } from '../scan/ui/deadline'
 import { toScanBytes } from '../scan/ui/uploadNormalize'
-import { cameraSlotHeight, canonicalSquareMap, framePointToCss, quadPose, SCAN_LIST_FLOOR_PX, SCAN_TITLE_PX, SCAN_TOOLBAR_PX } from '../scan/ui/coords'
+import { cameraSlotHeight, canonicalSquareMap, framePointToCss, quadPose, SCAN_TITLE_PX, SCAN_TOOLBAR_PX, SCAN_TRAY_PX } from '../scan/ui/coords'
 import { DURATION } from '../scan/ui/motion'
 import type { FeedEntry, FeedVariant, StackItem } from '../scan/ui/types'
 import type { Quad } from '../scan/engine/contract'
@@ -87,7 +92,7 @@ import {
   type RepeatResolution,
 } from '../scan/ui/repeat'
 import { initialStatus, nextStatus, seenIn, type StatusActionId, type StatusFacts, type StatusMessage } from '../scan/ui/statusLine'
-import { createLaunchQueue, deliverToRow, deliverToTray, rectIn } from '../scan/ui/handoff'
+import { createLaunchQueue, deliverToTray, rectIn } from '../scan/ui/handoff'
 import { createFocusGate } from '../scan/ui/focusGate'
 import { cardSideFraction } from '../scan/ui/sizeGate'
 import { useAccess } from '../lib/access'
@@ -112,11 +117,12 @@ import { VoiceCaption, VoiceLiveRegion, VoicePrimer, VoiceToggle, VoiceVerifyWar
 // flag now (not just mount/unmount), which is what lets Step 2 fully stop
 // and release the camera without unmounting the route.
 //
-// TWO STEPS. Step 1 (Scan): camera live, captures accumulate in the bin
-// below it (collapsible to a strip or expanded full-screen without touching
-// the camera). Step 2 (Verify): the camera is torn down entirely and the
-// list — or the card-by-card swipe review — takes the whole screen, ending
-// in the one batched collection write.
+// TWO STEPS. Step 1 (Scan): camera live, captures line up in the TRAY under
+// it (scan/ui/ScanTray.tsx, owner request 2026-12-06: one row of thumbnails,
+// newest at the left; a tap opens that card's editing in a bottom sheet).
+// Step 2 (Verify): the camera is torn down entirely and the list — or the
+// card-by-card swipe review — takes the whole screen, ending in the one
+// batched collection write.
 type Step = 'scan' | 'verify'
 type ReviewMode = 'list' | 'swipe'
 
@@ -204,14 +210,46 @@ function HelpIcon({ size = 18 }: { size?: number }) {
   )
 }
 
-/** `seedFeed` is for the layout fixture only (tests/browser/scanLayoutFixture.tsx): rows already in the list, so the Verify bar shows. The route passes nothing. */
-export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
+/**
+ * `seedFeed` and `seedStack` are for the layout fixture only
+ * (tests/browser/scanLayoutFixture.tsx): rows already in the list, so the
+ * Verify bar shows, and captures still in the tray (queued, processing) so
+ * every tray badge can be measured. The route passes nothing.
+ */
+/** Below this column height (title row included), a column wider than tall is a
+ *  phone on its side: the tray moves beside the camera. A desktop window is
+ *  taller than this and keeps the tray under the camera. */
+const SIDEWAYS_MAX_H = 520
+
+/**
+ * The match picker hangs under the row that opened it; in the tray's sheet that
+ * row sits near the bottom of a short panel, so the picker opens below the fold.
+ * Watch the sheet for a picker appearing and scroll the sheet body to show it.
+ * Returns the observer's cleanup (React 19 ref-callback cleanup).
+ */
+function revealPickerIn(node: HTMLDivElement | null): (() => void) | undefined {
+  if (!node || typeof MutationObserver === 'undefined') return
+  const seen = new WeakSet<Element>()
+  const obs = new MutationObserver(() => {
+    const picker = node.querySelector('[data-picker]')
+    if (!picker || seen.has(picker)) return
+    seen.add(picker)
+    requestAnimationFrame(() => picker.scrollIntoView({ block: 'nearest' }))
+  })
+  obs.observe(node, { childList: true, subtree: true })
+  return () => obs.disconnect()
+}
+
+export function Scan({ seedFeed, seedStack }: { seedFeed?: FeedEntry[]; seedStack?: StackItem[] } = {}) {
   const search = useSearch({ from: '/scan' })
   const navigate = useNavigate({ from: '/scan' })
 
   // ── two-step flow + review chrome ────────────────────────────────────────
   const [step, setStep] = useState<Step>('scan')
-  const [binExpanded, setBinExpanded] = useState(false)
+  /** The row whose editing sheet is open over the scan step (tapped in the tray), if any. */
+  const [sheetRowId, setSheetRowId] = useState<string | null>(null)
+  /** Auto-capture holds while the reader edits a card in the sheet: they are not aiming. */
+  const cameraPaused = sheetRowId !== null
   // Swipe is the default verify view (2026-12-06): capture and match side by side.
   const [reviewMode, setReviewMode] = useState<ReviewMode>('swipe')
   const [helpOpen, setHelpOpen] = useState(false)
@@ -292,7 +330,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
     }
   }, [engineState])
 
-  const [stack, setStack] = useState<StackItem[]>([])
+  const [stack, setStack] = useState<StackItem[]>(() => seedStack ?? [])
   const [feed, setFeed] = useState<FeedEntry[]>(() => seedFeed ?? [])
   /** The capture flash (CameraStage): one per capture that becomes, or may become, a row. */
   const [flash, setFlash] = useState<{ seq: number; quad: Quad | null }>({ seq: 0, quad: null })
@@ -334,17 +372,6 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
    * two captures in one millisecond. Sorting is a view over it.
    */
   const view = useMemo(() => sortRows(feed, feedSort), [feed, feedSort])
-  /**
-   * THE SCANNING BIN IS NEWEST FIRST, whatever the Verify screen is sorted by
-   * (owner session 2026-11-26: "it doesn't really keep up with the most current
-   * one ... the most current one should be at the top and push the others
-   * down"). The bin is two or three rows tall and was in scan order, so each
-   * new scan landed below the fold of a list that never scrolled. `sort.ts`
-   * itself says newest-first is the camera step's story; the 2026-09-07 "first
-   * scanned on top" ruling stays the Verify screen's default, where the list is
-   * read through rather than watched.
-   */
-  const binView = useMemo(() => sortRows(feed, { key: 'scan', dir: 'desc' }), [feed])
   /** Each row's owned count with the earlier copies of its printing in this
    *  scan counted (feed.ts runningOwned), so three copies say 0->1, 1->2, 2->3. */
   const ownedRunning = useMemo(() => runningOwned(feed), [feed])
@@ -641,6 +668,8 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
   const sameRowRef = useRef<string | null>(null)
   /** SAME_AFTER_BREAK 'ask': the capture held in the tray, and how to answer it. */
   const askRef = useRef<{ captureId: string; answer: (add: boolean) => void } | null>(null)
+  /** The same, for the tray: that thumbnail wears the "same card again" badge while the pill asks. */
+  const [askingId, setAskingId] = useState<string | null>(null)
   const pushNotice = useCallback((text: string) => {
     statusFactsRef.current.notice = { seq: ++statusSeqRef.current.notice, text }
   }, [])
@@ -662,8 +691,25 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
       flushTickTrace()
     }
   }, [])
-  const stackNodesRef = useRef(new Map<string, HTMLDivElement>())
-  const feedThumbNodesRef = useRef(new Map<string, HTMLDivElement>())
+  /** The tray's thumbnails by capture id: where the capture courier lands (handoff.ts deliverToTray). */
+  const stackNodesRef = useRef(new Map<string, HTMLElement>())
+  /**
+   * THE PROCESSING QUEUE (scan/ui/processingQueue.ts, owner request
+   * 2026-12-06): at most MAX_CONCURRENT_PROCESSING captures are identified at
+   * once, the rest wait their turn. "When we capture, it's literally just
+   * getting the photo": the shutter, flash and flight never wait on it. Its
+   * changes mark the tray thumbnail queued or not.
+   */
+  const processingRef = useRef<ProcessingQueue | null>(null)
+  processingRef.current ??= createProcessingQueue({
+    onChange: (id, state) => {
+      const queued = state === 'queued'
+      setStack((prev) => (prev.some((s) => s.id === id && !!s.queued !== queued) ? prev.map((s) => (s.id === id ? { ...s, queued } : s)) : prev))
+    },
+  })
+  const processing = processingRef.current
+  // Leaving the scanner: nothing still waiting is started.
+  useEffect(() => () => processing.clear(), [processing])
   /**
    * THE CATALOG'S ANSWER PER CARD, kept — not just the fact that it was asked.
    *
@@ -792,10 +838,6 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
     [],
   )
 
-  /** The stage's fly layer, and the coordinates every courier is placed in. */
-  const flyLayer = () => flyLayerRef.current
-  /** The bin's scroller (Step 1's VerifyFeed). */
-  const binScroller = () => stageWrapRef.current?.querySelector<HTMLElement>('[data-verify-feed]') ?? null
 
   /**
    * The pill may name a capture once BOTH have happened: its row has landed,
@@ -812,7 +854,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
     if (id !== visibleCaptureIdRef.current || !statusFactsRef.current.watching || flaggedRef.current.has(id)) return
     statusFactsRef.current.landed = {
       seq: ++statusSeqRef.current.landed,
-      text: name ? `Got it — ${name}` : 'Needs you — it’s in the list',
+      text: name ? `Got it — ${name}` : 'Needs you — it’s in the tray',
     }
   }, [])
 
@@ -916,47 +958,34 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
    * have a question to ask, and by nothing else.
    */
   const dropStackItem = useCallback((id: string) => {
+    // A capture dropped before its turn never starts (a running one gives its
+    // slot back when its race ends, or when the backstop fires).
+    if (processingRef.current?.state(id) === 'queued') {
+      processingRef.current.cancel(id)
+      stripRereads.drop(id)
+    }
     identitiesRef.current.delete(id)
     captureDataRef.current.delete(id)
     arrivalsRef.current.delete(id)
     landingRef.current.delete(id)
     setStack((prev) => prev.filter((s) => s.id !== id))
-  }, [])
+  }, [stripRereads])
 
   /**
-   * THE TRAY → ROW HAND-OFF (scan/ui/handoff.ts): one capture, one image.
+   * THE CAPTURE BECOMES ITS ROW, IN PLACE (owner request 2026-12-06).
    *
-   * The row goes in synchronously (flushSync), newest first, with its picture
-   * HIDDEN; in the same frame a courier is cloned from the tray thumbnail —
-   * ring, wash and tick included — and the thumbnail is hidden. The courier
-   * homes on the row's picture every frame (the list may scroll, another row
-   * may land above it), and on the frame it lands the picture is shown, the
-   * courier removed, and the picture bumps. Then the tray item goes and the
-   * thumbnails left in the tray slide up.
-   *
-   * No flight when the camera is hidden (the bin expanded): the row fades in on
-   * its own. Under reduced motion: no travel, the thumbnail fades out and the
-   * row's picture fades in.
+   * The thumbnail does not move: the tray draws a capture and the row it
+   * becomes under one key (the capture id), so the row goes in and the capture
+   * comes out in one commit and the same slot swaps its photo for the card's
+   * catalog art. There is no second flight any more: the list it used to fly
+   * to is gone from the scan step.
    */
   const handOff = useCallback(
-    async (item: StackItem, st: IdentityState, repeatOf: string | null) => {
-      const layer = flyLayer()
-      const insertRow = () =>
-        flushSync(() => {
-          addFeedEntry(st, item, repeatOf)
-        })
-      if (!layer) insertRow()
-      else {
-        await deliverToRow({
-          id: item.id,
-          layer,
-          stackEl: stackNodesRef.current.get(item.id) ?? null,
-          insertRow,
-          // The row id IS the capture id (addFeedEntry).
-          thumb: () => feedThumbNodesRef.current.get(item.id) ?? null,
-          scroller: binScroller(),
-        })
-      }
+    (item: StackItem, st: IdentityState, repeatOf: string | null) => {
+      flushSync(() => {
+        addFeedEntry(st, item, repeatOf)
+        setStack((prev) => prev.filter((s) => s.id !== item.id))
+      })
       dropStackItem(item.id)
     },
     [addFeedEntry, dropStackItem],
@@ -1054,9 +1083,11 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
         // reader answers — and skipped if the next capture fires first.
         const add = await new Promise<boolean>((answer) => {
           askRef.current = { captureId: item.id, answer }
+          setAskingId(item.id)
           statusFactsRef.current.same = { seq: ++statusSeqRef.current.same, ask: true }
         })
         askRef.current = null
+        setAskingId(null)
         statusFactsRef.current.same = null
         if (!add) {
           recordTraceEvent('repeat-outcome', { ...outcome, action: 'skipped' })
@@ -1071,7 +1102,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
       if (flagged) flaggedRef.current.add(item.id)
 
       await launchQueueRef.current.wait()
-      await handOff(item, st, flagged ? prevId : null)
+      handOff(item, st, flagged ? prevId : null)
       if (flagged) {
         sameRowRef.current = item.id
         if (resolution.action !== 'ask') statusFactsRef.current.same = { seq: ++statusSeqRef.current.same }
@@ -1304,273 +1335,294 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
       // drift probe is not shown at all until identity promotes it.
       if (!probe) flushSync(() => setStack((prev) => [{ ...stackItem, arriving: true }, ...prev]))
 
-      // Identify runs CONCURRENTLY with the fly-to-stack visual — the
-      // network round trip overlaps travel time instead of waiting behind a
-      // fixed simulated delay, so the reader sees the real latency, not more.
-      // A DEADLINE, NOT AN OPTIMISATION. `api.scan` sets no timeout of its own
-      // (lib/api.ts `request`), so before this an identify that never came back
-      // parked the await below forever — and with it `captureBusyRef`, which is
-      // the "Got it — hold on…" wedge. Both an abort signal (so the socket is
-      // released) and a `withTimeout` (so the AWAIT ends even if the abort is
-      // ignored): the ref must clear on every path, not on the polite ones.
-      const identifyPromise: Promise<ScanResponse | null> = (async () => {
-        const { signal, done } = deadlineSignal(IDENTIFY_TIMEOUT_MS)
-        try {
-          const bytes = await result.blob.arrayBuffer()
-          return await withTimeout(api.scan(bytes, 'image/jpeg', 5, 'low', signal), IDENTIFY_TIMEOUT_MS, 'identify')
-        } catch {
-          // A failed or timed-out identify is NOT a failed capture: the JPEG is
-          // good and the row still lands, as "Unidentified card" for the reader
-          // to resolve. Losing the capture too would be the worse outcome.
-          return null
-        } finally {
-          done()
-        }
-      })()
+      // THE STRIP RE-READ'S WINDOW opens at the shutter, before any queueing:
+      // the frames it grabs are of the card in view now.
+      const ocrOn = ocrOnRef.current
+      if (ocrOn) stripRereads.open(captureId, result.trackId, performance.now())
 
-      // ── OCR, IN PARALLEL, AND NOTHING WAITS FOR IT ─────────────────────────
+      // ── EVERYTHING BELOW IS PROCESSING, AND IT WAITS ITS TURN ────────────
       //
-      // Started here so it overlaps the identify round trip and the fly-to-stack
-      // animation, and deliberately NOT awaited anywhere above the feed write:
-      // REPORT.md §6.3 measured the whole capture at 0.67 s and projects this at
-      // 1.8-3.4 s on the owner's iPhone, so an OCR read on the capture path
-      // would cost more than the entire scanner rebuild's latency win.
-      //
-      // The READ only. The narrowing round trip runs behind the identify, once
-      // there are `priorMatches` for it to re-rank — see below.
-      //
-      // With the strip re-read folded in (stripReread.ts): the frames grabbed
-      // since the shutter are read and voted on before the read is handed on —
-      // inside the same budget, so the capture still settles once.
-      if (ocrOnRef.current) stripRereads.open(captureId, result.trackId, performance.now())
-      const ocrReadPromise: Promise<OcrRead | null> = ocrOnRef.current
-        ? withTimeout(
-            readCardFields(result.blob).then((read) => stripRereads.settle(captureId, read, () => performance.now())),
-            OCR_NARROW_TIMEOUT_MS,
-            'ocr',
-          )
-            .catch(() => null)
-            .finally(() => stripRereads.drop(captureId))
-        : Promise.resolve(null)
-
-      // ── AND THE IMAGE RUNG, BESIDE IT, ON THE SAME TERMS ──────────────────
-      //
-      // Started at the same instant and awaited in the same place: nothing on
-      // the capture path touches this promise either. It is the OCR read's
-      // opposite in cost — the model runs on the SERVER (2026-09-05 ruling), so
-      // the phone pays an upload and no download at all, which is why it is not
-      // behind `ocrEnabledFor` (scan/ui/flags.ts). That flag guards 15.6 MB of ONNX weights and a
-      // second WASM session on a runtime with live iOS crash reports; none of
-      // that applies here, and tying the two would switch the vector off in
-      // production, which is the deployment it was built for.
-      //
-      // What DOES guard it is the deployment's own answer: no matcher, a 404,
-      // the latch above, and every capture after the first behaves exactly as it
-      // did before this existed.
-      //
-      // `embedCapture` never throws and holds its own 8 s budget
-      // (`vectorEvidence.ts`), so there is no `.catch` and no `withTimeout`
-      // wrapper here — both would be a second copy of a guarantee the function
-      // already makes.
-      const embedPromise: Promise<EmbedEvidence> = embedUnavailableRef.current
-        ? Promise.resolve(EMBED_NOT_ASKED)
-        : embedCapture(result.blob)
-
-      // ── THE RACE, AND IT IS DETACHED FROM THE CAPTURE PATH ────────────────
-      //
-      // This is the structural half of the 2026-09-05 ruling. It used to be
-      // straight-line code below the arrival flight: await identify, write the
-      // row, fly to the list — all inside `handleCaptured`, which `runCapture`
-      // awaits while holding `captureBusyRef`. Waiting for a CONFIDENT answer in
-      // that position would have held the busy flag for up to
-      // IDENTITY_BACKSTOP_MS and auto-capture with it, which is precisely the
-      // thing the ruling forbids: "never blocks scanning".
-      //
-      // So the capture path now ends at the arrival flight, and everything that
-      // decides what the thumbnail becomes runs out here, dispatching into the
-      // machine. The reader may take the next card the moment the first one has
-      // landed on the stack. That detachment is what makes the 2026-09-07 ruling
-      // affordable: a capture may now wait as long as its own signals need,
-      // because the only thing waiting with it is its own thumbnail.
-      //
-      // ── THE ONE CLOCK LEFT, AND IT IS A FUSE ──────────────────────────────
-      //
-      // This used to be `IDENTITY_DEADLINE_MS`, 6 s, and it DECIDED things: it
-      // flipped a still-waiting capture to needs-you and let a later answer
-      // promote it back. Round 10b measured six of thirty-one captures taking
-      // that path with their embed still in flight, and the owner ruled against
-      // the result ("it should NOT land as needs you and then upgrade itself").
-      //
-      // What is left fires at IDENTITY_BACKSTOP_MS (12 s = the embed's own 8 s
-      // budget plus a 4 s resolve tail; the arithmetic is in `deadline.ts`) and
-      // means only "a request has outlived the sum of its budgets". The machine
-      // treats what is still out as failed and settles the capture FINALLY. In a
-      // healthy session this timer is cleared in the `finally` below, unfired,
-      // every single time — which is the point: a fuse that blows regularly is a
-      // deadline wearing a different name.
-      const backstopTimer = window.setTimeout(
-        () => dispatchIdentity(stackItem.id, { type: 'backstop' }),
-        IDENTITY_BACKSTOP_MS,
-      )
-      void (async () => {
-        let res: ScanResponse | null = null
-        // Hoisted so the `catch` below can still report what the image rung did.
-        // A capture that failed somewhere in this block is exactly the capture
-        // whose telemetry wants to say whether the vector was part of the story.
-        let embed: EmbedEvidence | undefined
-        try {
-          res = await identifyPromise
-          // Hand the verdict to the capture record, which has been holding its
-          // snapshot for it. Before any early return below could skip it.
-          publishMatcherOutcome(matcherOutcomeFor(res))
-          // THE TIE GATE is applied inside the reducer (`identity.ts` calls
-          // `gateScanResponse`), not here, so the one place that decides whether
-          // phash may claim a card is the same place that decides whether the
-          // ladder may. A top hit tied within TIE_MARGIN of a DIFFERENT card
-          // still fills the picker; it just does not get to name the row.
-          dispatchIdentity(stackItem.id, { type: 'phash', res })
-
-          const read = await ocrReadPromise
-          dispatchIdentity(stackItem.id, { type: 'read', read })
-
-          // EVERY PATH BELOW REPORTS THE RESOLVE EVENT EXACTLY ONCE, including
-          // the paths where no call is made at all — the endpoint already known
-          // missing, or NEITHER rung producing anything to ask about.
-          // `resolved: null` is how the machine hears "no second answer is
-          // coming", and without it a thumbnail that could flip to needs-you
-          // immediately would instead sit spinning until the deadline for an
-          // answer that was never in flight.
-          //
-          // The `if (!read)` that used to stand here is gone, not weakened:
-          // "nothing to ask about" is now one decision in one place
-          // (`toResolveBody`), because a silent read and an absent vector are
-          // two conditions and only their conjunction means no request.
-          //
-          // THE VECTOR, COLLECTED HERE AND WAITED FOR ONLY IN WHAT IS LEFT OF
-          // ITS OWN BUDGET. It has been running since the shutter, alongside the
-          // read that just landed, so in the warm case (733-824 ms, round 10)
-          // this await is already settled and costs nothing. In the cold case
-          // (4.6-7.6 s) it is the remainder of eight seconds and then the
-          // evidence is DROPPED — `resolveWithOcr`'s header says why there is no
-          // second attempt.
-          embed = await embedPromise
-          // Only a 404 latches — `latchesUnavailable` holds the reason, which is
-          // that a slow request and an absent endpoint are not the same fact.
-          if (latchesUnavailable(embed.outcome)) embedUnavailableRef.current = true
-
-          if (ocrUnavailableRef.current) {
-            dispatchIdentity(stackItem.id, { type: 'resolve', resolved: null, embed })
-            return
-          }
-          const { signal, done } = deadlineSignal(OCR_NARROW_TIMEOUT_MS)
-          let outcome
+      // At most MAX_CONCURRENT_PROCESSING captures are identified at once
+      // (processingQueue.ts, owner request 2026-12-06: "it's getting a little
+      // bit choppy ... when there's a whole bunch of cards processing"). Every
+      // clock this capture's work runs on — the identify timeout, the read and
+      // image-rung budgets, the backstop fuse — is started inside `process`,
+      // so a capture that waited in the queue is not timed out for waiting.
+      const process = (startedAt: number): Promise<void> => {
+        // Identify runs CONCURRENTLY with the fly-to-tray visual when a slot is
+        // free at once — the network round trip overlaps travel time instead of
+        // waiting behind a fixed simulated delay — and otherwise when its turn
+        // comes (`processing`). Its deadline starts when it does.
+        // A DEADLINE, NOT AN OPTIMISATION. `api.scan` sets no timeout of its own
+        // (lib/api.ts `request`), so before this an identify that never came back
+        // parked the await below forever — and with it `captureBusyRef`, which is
+        // the "Got it — hold on…" wedge. Both an abort signal (so the socket is
+        // released) and a `withTimeout` (so the AWAIT ends even if the abort is
+        // ignored): the ref must clear on every path, not on the polite ones.
+        const identifyPromise: Promise<ScanResponse | null> = (async () => {
+          const { signal, done } = deadlineSignal(IDENTIFY_TIMEOUT_MS)
           try {
-            // `read` may be NULL here now, and that is the image rung's whole
-            // point: a crop OCR could not read is the crop the vector answers.
-            // `toResolveBody` is the one place that decides whether the pair is
-            // worth a round trip, and with no vector it decides exactly what
-            // this line used to decide on its own.
-            // A strip vote that outvoted the capture's own pair is kept only if
-            // the card it resolves to is the one the name or picture point at
-            // (stripOverride.ts); otherwise the capture's own read is resolved.
-            const vectors = embed.vectorMatches
-            const voted = await resolveVoted(
-              read,
-              (r) => resolveWithOcr(r, res?.matches ?? [], vectors, signal),
-              (o) => o.resolved,
-              [...(res?.matches ?? []), ...vectors],
-            )
-            if (voted.read !== read) dispatchIdentity(stackItem.id, { type: 'read', read: voted.read })
-            outcome = voted.result
+            const bytes = await result.blob.arrayBuffer()
+            return await withTimeout(api.scan(bytes, 'image/jpeg', 5, 'low', signal), IDENTIFY_TIMEOUT_MS, 'identify')
+          } catch {
+            // A failed or timed-out identify is NOT a failed capture: the JPEG is
+            // good and the row still lands, as "Unidentified card" for the reader
+            // to resolve. Losing the capture too would be the worse outcome.
+            return null
           } finally {
             done()
           }
-          // One 404 is enough. The endpoint either exists on this backend or it
-          // does not, and asking again every capture would spend a round trip
-          // per card to learn the same thing.
-          if (outcome.unavailable) ocrUnavailableRef.current = true
-          dispatchIdentity(stackItem.id, { type: 'resolve', resolved: outcome.resolved, embed })
+        })()
 
-          // AND THE OLD JOB, UNCHANGED: a row that already landed on PHASH's
-          // answer can still be corrected by this. The race consumed the same
-          // verdict a moment ago, but only to name a capture that had NOT been
-          // named; where phash got there first the row exists, the reader may
-          // have touched it, and `narrowedIdentity` is the policy that decides
-          // whether a badge read gets to overrule any of that.
-          setFeed((prev) => {
-            // THE SETTLED-NEEDS-YOU GUARD (round 10c §4). If the machine
-            // settled this capture needs-you, the backstop fired and this
-            // answer was DROPPED — the amber row is final, and this patch
-            // does not get to be the second path that upgrades it anyway
-            // (replaced-not-mutated is still a self-change, and telemetry
-            // would say lateAnswerDropped while the screen applied it). The
-            // patch's one job stays: correcting a row that landed on
-            // phash's answer — a capture whose race settled CONFIDENT.
-            const settled = identitiesRef.current.get(stackItem.id)
-            if (settled?.phase === 'needs-you') return prev
-            const row = prev.find((e) => e.capturePreviewUrl === previewUrl)
-            if (!row) return prev
-            // THE PICKER-OPEN GUARD — `identity.ts`'s `engaged`, one screen
-            // down. The reader is looking at this row's candidates right now,
-            // and a round trip that finally came back does not get to change
-            // the card under their finger. Same principle `narrowedIdentity`
-            // already enforces with `verified` and a reader-picked name (`feed.acceptsLateCorrection`).
-            if (pickerRowRef.current === row.id) return prev
-            const identity = narrowedIdentity(row, outcome.resolved)
-            if (!identity) return prev
-            // THROUGH `resolveRow`, NOT AN IN-PLACE PATCH. Round 9 forced the
-            // difference: hold this round trip 8 s while the same card is
-            // captured twice more, and an in-place rename leaves three rows of
-            // one card where the fast path merges them. resolveRow is the one
-            // rule for "this row is now that card" — name or merge, same as a
-            // pick and same as an arrival.
-            const top = resolvedIdentity(outcome.resolved)
-            if (!top) return prev
-            // The ladder named it, so its meter is the ladder's (`rowMeter`).
-            const next = resolveRow(prev, row.id, { ...top, ...rowMeter({ ...top, similarity: top.similarity ?? null }, 'printing') }, false, {
-              namedBy: 'ladder',
-              resolvedBy: outcome.resolved?.resolvedBy ?? null,
-            })
-            // The name that stuck, for the pill (`finalNameRef`), and the key a
-            // later capture is compared with. A "Same as last scan" flag set on
-            // the hash's name is re-asked on this one: a corrected row that is
-            // no longer the card before loses its flag (repeat.ts).
-            rowNameRef.current.set(row.id, top.name)
-            const key: IdentityKey = { cardId: top.cardId, name: normName(top.name), number: normNumber(top.number) }
-            identityKeysRef.current.set(row.id, key)
-            if (!row.repeatOf) return next
-            const still = sameCard(key, identityKeysRef.current.get(row.repeatOf) ?? null)
-            if (still !== false) return next
-            flaggedRef.current.delete(row.id)
-            return next.map((e) => (e.id === row.id ? { ...e, repeatOf: null } : e))
-          })
-        } catch {
-          // An enrichment that can break a capture is worse than no enrichment —
-          // the same rule the capture recorder is written under. But the machine
-          // must still be told, or the pair never completes.
-          //
-          // TWO EVENTS, AND THE SECOND IS THE IMPORTANT ONE NOW. The `resolve`
-          // carries the embed telemetry and closes the second-answer leg; the
-          // `backstop` closes WHATEVER ELSE this throw skipped past. Before
-          // 2026-09-07 a phash that never dispatched was survivable — the 6 s
-          // deadline settled the capture regardless — and the `finally` below
-          // cancels the real fuse, so without this line a throw above the phash
-          // dispatch would leave a thumbnail spinning on the camera with no
-          // clock left to end it. The reducer makes it a no-op whenever the
-          // capture has already settled honestly.
-          dispatchIdentity(stackItem.id, { type: 'resolve', resolved: null, embed })
+        // ── OCR, IN PARALLEL, AND NOTHING WAITS FOR IT ─────────────────────────
+        //
+        // Started here so it overlaps the identify round trip and the fly-to-stack
+        // animation, and deliberately NOT awaited anywhere above the feed write:
+        // REPORT.md §6.3 measured the whole capture at 0.67 s and projects this at
+        // 1.8-3.4 s on the owner's iPhone, so an OCR read on the capture path
+        // would cost more than the entire scanner rebuild's latency win.
+        //
+        // The READ only. The narrowing round trip runs behind the identify, once
+        // there are `priorMatches` for it to re-rank — see below.
+        //
+        // With the strip re-read folded in (stripReread.ts): the frames grabbed
+        // since the shutter are read and voted on before the read is handed on —
+        // inside the same budget, so the capture still settles once.
+        // The re-read's frames are the shutter's: its window opens now, whether
+        // or not this capture's processing has started. Its reading deadline
+        // runs from `startedAt` (stripReread.ts settle).
+        const ocrReadPromise: Promise<OcrRead | null> = ocrOn
+          ? withTimeout(
+              readCardFields(result.blob).then((read) => stripRereads.settle(captureId, read, () => performance.now(), startedAt)),
+              OCR_NARROW_TIMEOUT_MS,
+              'ocr',
+            )
+              .catch(() => null)
+              .finally(() => stripRereads.drop(captureId))
+          : Promise.resolve(null)
+
+        // ── AND THE IMAGE RUNG, BESIDE IT, ON THE SAME TERMS ──────────────────
+        //
+        // Started at the same instant and awaited in the same place: nothing on
+        // the capture path touches this promise either. It is the OCR read's
+        // opposite in cost — the model runs on the SERVER (2026-09-05 ruling), so
+        // the phone pays an upload and no download at all, which is why it is not
+        // behind `ocrEnabledFor` (scan/ui/flags.ts). That flag guards 15.6 MB of ONNX weights and a
+        // second WASM session on a runtime with live iOS crash reports; none of
+        // that applies here, and tying the two would switch the vector off in
+        // production, which is the deployment it was built for.
+        //
+        // What DOES guard it is the deployment's own answer: no matcher, a 404,
+        // the latch above, and every capture after the first behaves exactly as it
+        // did before this existed.
+        //
+        // `embedCapture` never throws and holds its own 8 s budget
+        // (`vectorEvidence.ts`), so there is no `.catch` and no `withTimeout`
+        // wrapper here — both would be a second copy of a guarantee the function
+        // already makes.
+        const embedPromise: Promise<EmbedEvidence> = embedUnavailableRef.current
+          ? Promise.resolve(EMBED_NOT_ASKED)
+          : embedCapture(result.blob)
+
+        // ── THE RACE, AND IT IS DETACHED FROM THE CAPTURE PATH ────────────────
+        //
+        // This is the structural half of the 2026-09-05 ruling. It used to be
+        // straight-line code below the arrival flight: await identify, write the
+        // row, fly to the list — all inside `handleCaptured`, which `runCapture`
+        // awaits while holding `captureBusyRef`. Waiting for a CONFIDENT answer in
+        // that position would have held the busy flag for up to
+        // IDENTITY_BACKSTOP_MS and auto-capture with it, which is precisely the
+        // thing the ruling forbids: "never blocks scanning".
+        //
+        // So the capture path now ends at the arrival flight, and everything that
+        // decides what the thumbnail becomes runs out here, dispatching into the
+        // machine. The reader may take the next card the moment the first one has
+        // landed on the stack. That detachment is what makes the 2026-09-07 ruling
+        // affordable: a capture may now wait as long as its own signals need,
+        // because the only thing waiting with it is its own thumbnail.
+        //
+        // ── THE ONE CLOCK LEFT, AND IT IS A FUSE ──────────────────────────────
+        //
+        // This used to be `IDENTITY_DEADLINE_MS`, 6 s, and it DECIDED things: it
+        // flipped a still-waiting capture to needs-you and let a later answer
+        // promote it back. Round 10b measured six of thirty-one captures taking
+        // that path with their embed still in flight, and the owner ruled against
+        // the result ("it should NOT land as needs you and then upgrade itself").
+        //
+        // What is left fires at IDENTITY_BACKSTOP_MS (12 s = the embed's own 8 s
+        // budget plus a 4 s resolve tail; the arithmetic is in `deadline.ts`) and
+        // means only "a request has outlived the sum of its budgets". The machine
+        // treats what is still out as failed and settles the capture FINALLY. In a
+        // healthy session this timer is cleared in the `finally` below, unfired,
+        // every single time — which is the point: a fuse that blows regularly is a
+        // deadline wearing a different name.
+        const backstopTimer = window.setTimeout(() => {
           dispatchIdentity(stackItem.id, { type: 'backstop' })
-        } finally {
-          window.clearTimeout(backstopTimer)
-          // The second answer has reported (or none was asked for): the name
-          // the pill may now use, once the row has landed and any late
-          // correction above has been applied.
-          void nextFrame().then(() => {
-            raceDoneRef.current.add(stackItem.id)
-            markFinal(stackItem.id)
-          })
-        }
-      })()
+          // A fused capture gives its processing slot back now: what is still
+          // out is treated as failed, and the next capture should not wait on it.
+          processingRef.current?.cancel(stackItem.id)
+        }, IDENTITY_BACKSTOP_MS)
+        return (async () => {
+          let res: ScanResponse | null = null
+          // Hoisted so the `catch` below can still report what the image rung did.
+          // A capture that failed somewhere in this block is exactly the capture
+          // whose telemetry wants to say whether the vector was part of the story.
+          let embed: EmbedEvidence | undefined
+          try {
+            res = await identifyPromise
+            // Hand the verdict to the capture record, which has been holding its
+            // snapshot for it. Before any early return below could skip it.
+            publishMatcherOutcome(matcherOutcomeFor(res))
+            // THE TIE GATE is applied inside the reducer (`identity.ts` calls
+            // `gateScanResponse`), not here, so the one place that decides whether
+            // phash may claim a card is the same place that decides whether the
+            // ladder may. A top hit tied within TIE_MARGIN of a DIFFERENT card
+            // still fills the picker; it just does not get to name the row.
+            dispatchIdentity(stackItem.id, { type: 'phash', res })
+
+            const read = await ocrReadPromise
+            dispatchIdentity(stackItem.id, { type: 'read', read })
+
+            // EVERY PATH BELOW REPORTS THE RESOLVE EVENT EXACTLY ONCE, including
+            // the paths where no call is made at all — the endpoint already known
+            // missing, or NEITHER rung producing anything to ask about.
+            // `resolved: null` is how the machine hears "no second answer is
+            // coming", and without it a thumbnail that could flip to needs-you
+            // immediately would instead sit spinning until the deadline for an
+            // answer that was never in flight.
+            //
+            // The `if (!read)` that used to stand here is gone, not weakened:
+            // "nothing to ask about" is now one decision in one place
+            // (`toResolveBody`), because a silent read and an absent vector are
+            // two conditions and only their conjunction means no request.
+            //
+            // THE VECTOR, COLLECTED HERE AND WAITED FOR ONLY IN WHAT IS LEFT OF
+            // ITS OWN BUDGET. It has been running since the shutter, alongside the
+            // read that just landed, so in the warm case (733-824 ms, round 10)
+            // this await is already settled and costs nothing. In the cold case
+            // (4.6-7.6 s) it is the remainder of eight seconds and then the
+            // evidence is DROPPED — `resolveWithOcr`'s header says why there is no
+            // second attempt.
+            embed = await embedPromise
+            // Only a 404 latches — `latchesUnavailable` holds the reason, which is
+            // that a slow request and an absent endpoint are not the same fact.
+            if (latchesUnavailable(embed.outcome)) embedUnavailableRef.current = true
+
+            if (ocrUnavailableRef.current) {
+              dispatchIdentity(stackItem.id, { type: 'resolve', resolved: null, embed })
+              return
+            }
+            const { signal, done } = deadlineSignal(OCR_NARROW_TIMEOUT_MS)
+            let outcome
+            try {
+              // `read` may be NULL here now, and that is the image rung's whole
+              // point: a crop OCR could not read is the crop the vector answers.
+              // `toResolveBody` is the one place that decides whether the pair is
+              // worth a round trip, and with no vector it decides exactly what
+              // this line used to decide on its own.
+              // A strip vote that outvoted the capture's own pair is kept only if
+              // the card it resolves to is the one the name or picture point at
+              // (stripOverride.ts); otherwise the capture's own read is resolved.
+              const vectors = embed.vectorMatches
+              const voted = await resolveVoted(
+                read,
+                (r) => resolveWithOcr(r, res?.matches ?? [], vectors, signal),
+                (o) => o.resolved,
+                [...(res?.matches ?? []), ...vectors],
+              )
+              if (voted.read !== read) dispatchIdentity(stackItem.id, { type: 'read', read: voted.read })
+              outcome = voted.result
+            } finally {
+              done()
+            }
+            // One 404 is enough. The endpoint either exists on this backend or it
+            // does not, and asking again every capture would spend a round trip
+            // per card to learn the same thing.
+            if (outcome.unavailable) ocrUnavailableRef.current = true
+            dispatchIdentity(stackItem.id, { type: 'resolve', resolved: outcome.resolved, embed })
+
+            // AND THE OLD JOB, UNCHANGED: a row that already landed on PHASH's
+            // answer can still be corrected by this. The race consumed the same
+            // verdict a moment ago, but only to name a capture that had NOT been
+            // named; where phash got there first the row exists, the reader may
+            // have touched it, and `narrowedIdentity` is the policy that decides
+            // whether a badge read gets to overrule any of that.
+            setFeed((prev) => {
+              // THE SETTLED-NEEDS-YOU GUARD (round 10c §4). If the machine
+              // settled this capture needs-you, the backstop fired and this
+              // answer was DROPPED — the amber row is final, and this patch
+              // does not get to be the second path that upgrades it anyway
+              // (replaced-not-mutated is still a self-change, and telemetry
+              // would say lateAnswerDropped while the screen applied it). The
+              // patch's one job stays: correcting a row that landed on
+              // phash's answer — a capture whose race settled CONFIDENT.
+              const settled = identitiesRef.current.get(stackItem.id)
+              if (settled?.phase === 'needs-you') return prev
+              const row = prev.find((e) => e.capturePreviewUrl === previewUrl)
+              if (!row) return prev
+              // THE PICKER-OPEN GUARD — `identity.ts`'s `engaged`, one screen
+              // down. The reader is looking at this row's candidates right now,
+              // and a round trip that finally came back does not get to change
+              // the card under their finger. Same principle `narrowedIdentity`
+              // already enforces with `verified`.
+              if (pickerRowRef.current === row.id) return prev
+              const identity = narrowedIdentity(row, outcome.resolved)
+              if (!identity) return prev
+              // THROUGH `resolveRow`, NOT AN IN-PLACE PATCH. Round 9 forced the
+              // difference: hold this round trip 8 s while the same card is
+              // captured twice more, and an in-place rename leaves three rows of
+              // one card where the fast path merges them. resolveRow is the one
+              // rule for "this row is now that card" — name or merge, same as a
+              // pick and same as an arrival.
+              const top = resolvedIdentity(outcome.resolved)
+              if (!top) return prev
+              // The ladder named it, so its meter is the ladder's (`rowMeter`).
+              const next = resolveRow(prev, row.id, { ...top, ...rowMeter({ ...top, similarity: top.similarity ?? null }, 'printing') }, false, {
+                namedBy: 'ladder',
+                resolvedBy: outcome.resolved?.resolvedBy ?? null,
+              })
+              // The name that stuck, for the pill (`finalNameRef`), and the key a
+              // later capture is compared with. A "Same as last scan" flag set on
+              // the hash's name is re-asked on this one: a corrected row that is
+              // no longer the card before loses its flag (repeat.ts).
+              rowNameRef.current.set(row.id, top.name)
+              const key: IdentityKey = { cardId: top.cardId, name: normName(top.name), number: normNumber(top.number) }
+              identityKeysRef.current.set(row.id, key)
+              if (!row.repeatOf) return next
+              const still = sameCard(key, identityKeysRef.current.get(row.repeatOf) ?? null)
+              if (still !== false) return next
+              flaggedRef.current.delete(row.id)
+              return next.map((e) => (e.id === row.id ? { ...e, repeatOf: null } : e))
+            })
+          } catch {
+            // An enrichment that can break a capture is worse than no enrichment —
+            // the same rule the capture recorder is written under. But the machine
+            // must still be told, or the pair never completes.
+            //
+            // TWO EVENTS, AND THE SECOND IS THE IMPORTANT ONE NOW. The `resolve`
+            // carries the embed telemetry and closes the second-answer leg; the
+            // `backstop` closes WHATEVER ELSE this throw skipped past. Before
+            // 2026-09-07 a phash that never dispatched was survivable — the 6 s
+            // deadline settled the capture regardless — and the `finally` below
+            // cancels the real fuse, so without this line a throw above the phash
+            // dispatch would leave a thumbnail spinning on the camera with no
+            // clock left to end it. The reducer makes it a no-op whenever the
+            // capture has already settled honestly.
+            dispatchIdentity(stackItem.id, { type: 'resolve', resolved: null, embed })
+            dispatchIdentity(stackItem.id, { type: 'backstop' })
+          } finally {
+            window.clearTimeout(backstopTimer)
+            // The second answer has reported (or none was asked for): the name
+            // the pill may now use, once the row has landed and any late
+            // correction above has been applied.
+            void nextFrame().then(() => {
+              raceDoneRef.current.add(stackItem.id)
+              markFinal(stackItem.id)
+            })
+          }
+        })()
+      }
+      processing.submit(stackItem.id, process)
 
       // THE CAPTURE → TRAY COURIER (handoff.ts): the slot went in hidden, above;
       // the courier is made in the same task, at the captured quad's pose, and
@@ -1617,7 +1669,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
       // function's, and no longer anything the reader has to wait through.
       markArrived()
     },
-    [dispatchIdentity, markFinal, trackUrl, step, stripRereads],
+    [dispatchIdentity, markFinal, trackUrl, step, stripRereads, processing],
   )
 
   /** What a capture is, from the moment its shutter fires (the presentation episode's side of it). */
@@ -1683,20 +1735,24 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
     [capture, handleCaptured, presentation, pushNotice, settleSignal],
   )
 
-  // Leaving Step 1 forgets the episode and the last capture; expanding the bin
-  // suspends the episode (the camera is hidden, so continuity is unknown).
+  // Leaving Step 1 forgets the episode and the last capture. Opening a card's
+  // sheet from the tray SUSPENDS the episode without discarding it (review of
+  // #447): the reader is editing, not aiming, and the sheet covers the
+  // picture, but the card still lying under the camera when the sheet closes
+  // is the episode's card, compared with its reference, and is not taken
+  // again. (A reset here made it a fresh presentation and added a second row.)
   useEffect(() => {
     if (step !== 'scan') {
       presentation.reset({ forget: true })
       missWatch.reset()
       watchSpot(null)
-    } else if (binExpanded) {
-      presentation.reset()
+    } else if (cameraPaused) {
+      presentation.suspend()
       missWatch.reset()
       watchSpot(null)
     }
     statusFactsRef.current.watching = false
-  }, [step, binExpanded, presentation, missWatch, watchSpot])
+  }, [step, cameraPaused, presentation, missWatch, watchSpot])
 
   // ── AUTO-CAPTURE: the presentation episode (scan/ui/presentation.ts) ──
   //
@@ -1705,14 +1761,12 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
   // steady card always is, and identity decides afterwards whether it was the
   // same card (landCapture). Only runs in Step 1.
   useEffect(() => {
-    // `binExpanded` hides the camera without stopping it (the stream and the
-    // engine deliberately survive an expand/collapse — see the CameraStage
-    // comment). Auto-capture must NOT survive it: the reader is looking at
-    // their card list, cannot see the preview, cannot aim it, and every frame
-    // the engine locks onto while they do is by definition something they never
-    // pointed at. Manual Capture is unreachable here too, so this suspends
-    // automatic firing only, and collapsing the bin resumes it.
-    if (!engineState || step !== 'scan' || binExpanded) return
+    // `cameraPaused`: a card's sheet is open over the camera (tapped in the
+    // tray). The stream and the engine keep running, but auto-capture must
+    // not: the reader is editing a card, not aiming the phone, and every frame
+    // the engine locks onto meanwhile is something they never pointed at.
+    // Closing the sheet resumes it.
+    if (!engineState || step !== 'scan' || cameraPaused) return
     const presentIds = new Set(engineState.stable.map((q) => q.id))
     cardBackRef.current.prune(presentIds)
     focusGateRef.current.prune(presentIds)
@@ -1851,7 +1905,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
     f.watching = presentation.current()?.state === 'watching'
     f.aim = !locked ? null : verdict.cardBack ? 'back' : verdict.tooFar ? 'closer' : verdict.focusWait ? 'focus' : null
     f.steady = !!locked || engineState.stable.length > 0
-  }, [engineState, step, runCapture, binExpanded, presentation, missWatch, pushNotice, watchSpot, stripRereads])
+  }, [engineState, step, runCapture, cameraPaused, presentation, missWatch, pushNotice, watchSpot, stripRereads])
 
   // THE STATUS LINE'S CLOCK (scan/ui/statusLine.ts): one decision every 125 ms
   // from the facts above, with memory — enter delays, dwells, exit holds — so
@@ -2239,8 +2293,14 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
   const backToScan = useCallback(() => {
     setCommitConfirm(null)
     setStep('scan')
-    setBinExpanded(false)
   }, [])
+  // The sheet closes with the step, and when its row is gone (removed, added).
+  useEffect(() => {
+    if (sheetRowId && (step !== 'scan' || !feed.some((e) => e.id === sheetRowId))) setSheetRowId(null)
+  }, [sheetRowId, step, feed])
+  /** The tray: every capture still being worked on and every row, newest at the left. */
+  const tray = useMemo(() => trayItems(stack, feed, askingId), [stack, feed, askingId])
+  const sheetRow = sheetRowId ? (feed.find((e) => e.id === sheetRowId) ?? null) : null
 
   const totalQuantity = feedTotals(feed).cards
   const commitCount = feed.reduce((n, e) => n + (e.cardId ? e.quantity : 0), 0)
@@ -2252,8 +2312,9 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
   // file picker for a permission the reader might simply re-grant.
   const showCamera = supportsCamera && camState !== 'unavailable'
   const showVoice = voiceFeature && voice.supported && showCamera
-  // THE CAMERA FILLS THE PHONE'S WIDTH (2026-12-05, coords.ts cameraSlotHeight).
-  // Null off portrait, with the bin expanded, or before the stage is measured:
+  // THE CAMERA FILLS THE PHONE'S WIDTH (2026-12-05, coords.ts cameraSlotHeight),
+  // with the tray (SCAN_TRAY_PX) under it since 2026-12-06 in place of the
+  // list's two-row floor. Null off portrait or before the stage is measured:
   // the flex split as before.
   // The "Scan" title row folds away on the scan step only when the square
   // would otherwise fall short of the column's width (a short phone: 390×664);
@@ -2261,21 +2322,26 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
   // title row, so add it back before asking.
   const [titleFolded, setTitleFolded] = useState(false)
   const unfoldedH = stageSize ? stageSize.h - (titleFolded ? SCAN_TITLE_PX : 0) : 0
+  // SIDEWAYS (a phone turned to landscape: wider than tall, and short): the
+  // tray goes beside the camera instead of under it, and the title row folds
+  // away, so the camera gets the column's whole height (review of #447: it was
+  // 74 px tall under the title row at 844×390).
+  const sideways = step === 'scan' && showCamera && !!stageSize && stageSize.w > unfoldedH && unfoldedH < SIDEWAYS_MAX_H
   const foldTitle =
-    step === 'scan' && showCamera && !!stageSize && (cameraSlotHeight(stageSize.w, unfoldedH) ?? Infinity) < stageSize.w
+    step === 'scan' &&
+    showCamera &&
+    !!stageSize &&
+    (sideways || (cameraSlotHeight(stageSize.w, unfoldedH) ?? Infinity) < stageSize.w)
   useEffect(() => setTitleFolded(foldTitle), [foldTitle])
-  const cameraSlotH = step === 'scan' && !binExpanded && showCamera && stageSize ? cameraSlotHeight(stageSize.w, stageSize.h) : null
+  const cameraSlotH = step === 'scan' && showCamera && stageSize ? cameraSlotHeight(stageSize.w, stageSize.h) : null
   // THE FLEX SPLIT'S FLOORS GIVE WAY TO THE ROOM THERE IS (review of #442).
   // Where the portrait slot does not apply (a phone turned sideways, or a short
   // portrait page whose column is wider than it is tall once the header's inset
-  // and the Verify bar are off it), the camera and the list split the column
-  // 3:2 with floors of 180 and 140. Fixed floors there summed past the column on
-  // an 844×390 phone and pushed "Verify" off screen. They are capped to the
-  // measured column (`stageSize.h` is already without the bar), so the bar
-  // always fits and the list scrolls inside itself.
+  // and the Verify bar are off it), the camera takes what the tray leaves. Its
+  // floor is capped to the measured column (`stageSize.h` is already without
+  // the bar) less the tray, so the Verify bar always fits.
   const splitAvail = stageSize ? Math.max(0, stageSize.h) : null
-  const splitCamMin = splitAvail == null ? 180 : Math.min(180, Math.floor(splitAvail * 0.6))
-  const splitListMin = splitAvail == null ? 140 : Math.max(0, Math.min(140, splitAvail - splitCamMin))
+  const splitCamMin = splitAvail == null ? 180 : Math.max(0, Math.min(180, splitAvail - SCAN_TRAY_PX))
 
   const helpButton = (
     <button
@@ -2316,20 +2382,20 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
       <div ref={stageWrapRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {step === 'scan' ? (
           <>
-            {
-              // `hidden`, never unmounted. The stream (useCamera's
-              // `streamRef`) lives independently of this DOM subtree, but
-              // the <video>'s `srcObject` binding does not survive its own
-              // element being destroyed and recreated — unmounting
-              // CameraStage here would leave a fresh, blank <video> the
-              // moment the bin collapses again, with the camera hardware
-              // still running behind it. CSS-hiding keeps the element (and
-              // the binding) alive across every expand/collapse.
-            }
+            {/* Sideways, camera and tray sit in a row; otherwise this box is
+                `display: contents` and they stack in the column. */}
+            {/* Its height is the measured column, the Verify bar's room (or its
+                reserve) already off it, so the camera does not shrink when the
+                first row lands and "Verify (1)" appears. */}
+            <div
+              data-scan-stage-row={sideways ? '' : undefined}
+              className={sideways ? 'flex min-h-0 flex-row overflow-hidden' : 'contents'}
+              style={sideways && stageSize ? { flex: '0 0 auto', height: stageSize.h } : undefined}
+            >
             <div
               data-scan-camera-wrap
-              className={`flex flex-col overflow-hidden ${cameraSlotH != null ? '' : 'flex-[3]'} ${binExpanded ? 'hidden' : ''}`}
-              style={cameraSlotH != null ? { flex: '0 0 auto', height: cameraSlotH + SCAN_TOOLBAR_PX } : { minHeight: splitCamMin }}
+              className={`flex flex-col overflow-hidden ${cameraSlotH != null ? '' : sideways ? 'min-w-0 flex-1' : 'flex-1'}`}
+              style={cameraSlotH != null ? { flex: '0 0 auto', height: cameraSlotH + SCAN_TOOLBAR_PX } : sideways ? undefined : { minHeight: splitCamMin }}
             >
                 {showCamera ? (
                   <>
@@ -2342,11 +2408,6 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
                       status={status}
                       onStatusAction={onStatusAction}
                       currentEpisodeId={currentEpisodeId}
-                      stackItems={stack}
-                      onStackNodeRef={(id, el) => {
-                        if (el) stackNodesRef.current.set(id, el)
-                        else stackNodesRef.current.delete(id)
-                      }}
                       onRetry={() => void retryCamera()}
                       onReportCamera={() => void reportCamera()}
                       flash={flash}
@@ -2392,61 +2453,62 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
                 )}
             </div>
 
+            {/* THE TRAY (owner request 2026-12-06): one row of thumbnails,
+                newest at the left, SCAN_TRAY_PX tall, right under the capture
+                bar. Where the column has room left under the camera (a tall
+                phone, where the camera is capped by the column's width), the
+                tray's own ground runs on below the strip to the Verify bar, so
+                there is no empty band between the bar and the strip.
+                Sideways, the tray is a panel beside the camera, its strip at
+                the bottom, by the Verify bar. */}
             <div
-              className={
-                binExpanded
-                  ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
-                  : cameraSlotH != null
-                    ? 'flex flex-1 basis-0 flex-col overflow-hidden border-t border-divider-subtle'
-                    : 'flex flex-[2] flex-col overflow-hidden border-t border-divider-subtle'
-              }
-              style={binExpanded ? undefined : cameraSlotH != null ? { minHeight: SCAN_LIST_FLOOR_PX } : { minHeight: splitListMin }}
+              data-scan-tray-wrap
+              className={`flex flex-col overflow-hidden bg-surface-primary ${
+                sideways ? 'w-[46%] shrink-0 justify-end border-l border-divider-subtle' : cameraSlotH != null ? 'min-h-0 flex-1' : 'shrink-0'
+              }`}
             >
-              <VerifyFeed
-                entries={binView}
-                sort={{ key: 'scan', dir: 'desc' }}
-                followTop
-                clearFab={totalQuantity === 0}
+              <ScanTray
+                items={tray}
                 currentEpisodeId={currentEpisodeId}
-                title="Cards"
-                headerExtra={
-                  <>
-                    {/* The capture bar hides with the camera; the microphone
-                        does not stop, so its switch comes up here with the list. */}
-                    {showVoice && binExpanded && <VoiceToggle voice={voice} onRequestStart={requestVoice} compact />}
-                    <button
-                      type="button"
-                      onClick={() => setBinExpanded((v) => !v)}
-                      aria-label={binExpanded ? 'Collapse the card list' : 'Expand the card list to full screen'}
-                      className="flex h-[26px] w-[26px] items-center justify-center rounded-full bg-surface-tertiary text-icon-default hover:text-icon-hover"
-                    >
-                      <Icon name="chevron-down" size={14} className={binExpanded ? '' : 'rotate-180'} />
-                    </button>
-                  </>
-                }
-                onQuantityChange={changeQuantity}
-                onVariantChange={changeVariant}
-                onRetryPrintings={retryPrintings}
-                onCorrect={(id, match) => correctEntry(id, match)}
-                onRemove={removeEntry}
-                onDiscard={discardEntry}
-                onOpenReject={rejectOpenFamily}
-                onReport={reportEntry}
-                onOpenDetail={openDetail}
-                onPickerOpenChange={notePickerOpen}
-                registerThumbNode={(id, el) => {
-                  if (el) feedThumbNodesRef.current.set(id, el)
-                  else feedThumbNodesRef.current.delete(id)
+                onNodeRef={(id, el) => {
+                  if (el) stackNodesRef.current.set(id, el)
+                  else stackNodesRef.current.delete(id)
                 }}
+                onOpen={setSheetRowId}
                 scrollToId={scrollTo.id}
                 scrollSignal={scrollTo.signal}
-                voicePending={voice.pendingByRow}
-                onVoiceCancel={voice.cancel}
               />
+            </div>
             </div>
 
             <PrimaryActionBar label={`Verify (${totalQuantity})`} icon="check" count={totalQuantity} onClick={goToVerify} reserve />
-            {showVoice && binExpanded && <VoiceCaption voice={voice} placement="list" />}
+
+            {/* A CARD'S EDITING, from the tray: the row as the list draws it
+                (FeedEntryCard, and its AlternatesPopover for "which card?" and
+                "which printing?"), in a bottom sheet over the camera. */}
+            {sheetRow && (
+              <Sheet title={sheetRow.cardId ? sheetRow.name : sheetRow.open ? sheetRow.open.label : 'Which card is this?'} onClose={() => setSheetRowId(null)}>
+                <div data-scan-tray-sheet ref={revealPickerIn}>
+                  <FeedEntryCard
+                    entry={sheetRow}
+                    current={sheetRow.id === currentEpisodeId}
+                    onQuantityChange={changeQuantity}
+                    onVariantChange={changeVariant}
+                    onRetryPrintings={retryPrintings}
+                    onCorrect={(id, match) => correctEntry(id, match)}
+                    onRemove={removeEntry}
+                    onDiscard={discardEntry}
+                    onOpenReject={rejectOpenFamily}
+                    onReport={reportEntry}
+                    onOpenDetail={openDetail}
+                    onPickerOpenChange={notePickerOpen}
+                    registerThumbNode={() => {}}
+                    voicePending={voice.pendingByRow.get(sheetRow.id)}
+                    onVoiceCancel={voice.cancel}
+                  />
+                </div>
+              </Sheet>
+            )}
           </>
         ) : (
           <>
@@ -2493,10 +2555,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
                 onReport={reportEntry}
                 onOpenDetail={openDetail}
                 onPickerOpenChange={notePickerOpen}
-                registerThumbNode={(id, el) => {
-                  if (el) feedThumbNodesRef.current.set(id, el)
-                  else feedThumbNodesRef.current.delete(id)
-                }}
+                registerThumbNode={() => {}}
                 scrollToId={scrollTo.id}
                 scrollSignal={scrollTo.signal}
               />

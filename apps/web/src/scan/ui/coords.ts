@@ -38,24 +38,19 @@ export const SCAN_TOOLBAR_PX = 44
 /** The scan screen's "Scan" title row; folded away when the square needs it. */
 export const SCAN_TITLE_PX = 46
 /**
- * The review list's sticky header (count chip, sort) plus the rows' own top
- * padding, measured 2026-12-05 (scanReviewList.mts `chipHeight` 48 + 4).
+ * THE TRAY UNDER THE CAMERA (owner request 2026-12-06): one sideways-scrolling
+ * row of ~64 px thumbnails, newest at the left, and nothing else — the count is
+ * on the Verify bar. It replaces the list that used to sit here and its floor of
+ * a header and two whole rows (`SCAN_LIST_FLOOR_PX`, 358 px, 2026-12-05), which
+ * the owner called "way too verbose" and "redundant with the verify step": "I
+ * want the definite visual focus to be just the action of scanning."
+ *
+ * The thumbnail is 64 × 89 (the card's 63:88), with 10 px above and 11 below
+ * for the corner badges that overhang it and the strip's scrollbar.
  */
-export const SCAN_LIST_HEADER_PX = 52
-/**
- * One list row as it usually lands: thumb, name, set line AND its printing
- * control ("pick a printing"). Measured 148 px at 390 and 428 wide
- * (scanReviewList.mts `rowHeights`, 2026-12-05); an open row is 111.
- */
-export const SCAN_LIST_ROW_PX = 148
-/** The gap between two rows (VerifyFeed `gap-[10px]`). */
-export const SCAN_LIST_ROW_GAP_PX = 10
-/**
- * The least of the review list that stays on screen under the camera: its
- * header and TWO whole rows (owner ruling 2026-12-05, WI-3 follow-up: "always
- * at least 2 full list rows"; one row at 428x781 was 199 px of list).
- */
-export const SCAN_LIST_FLOOR_PX = SCAN_LIST_HEADER_PX + 2 * SCAN_LIST_ROW_PX + SCAN_LIST_ROW_GAP_PX
+export const SCAN_TRAY_PX = 110
+/** A tray thumbnail's width; its height is the card's aspect (63:88). */
+export const SCAN_TRAY_THUMB_PX = 64
 
 /**
  * THE CAMERA FILLS THE PHONE'S WIDTH (owner ruling 2026-12-05: "I want the …
@@ -67,15 +62,16 @@ export const SCAN_LIST_FLOOR_PX = SCAN_LIST_HEADER_PX + 2 * SCAN_LIST_ROW_PX + S
  *
  * In portrait the slot is as tall as the column is wide, so `squareSide` makes
  * the box exactly the column's width: no side bars, the square uncropped, the
- * engine and reticle untouched. If the list floor would not fit under that,
- * the slot gives the list its floor and the square narrows (bars come back).
+ * engine and reticle untouched. If the tray would not fit under that, the slot
+ * gives the tray its height and `cameraBox` crops the picture (then, past the
+ * reticle, narrows it).
  *
  * THIS IS THE ONE PLACE TO CAP THE CAMERA. A cap ("at most N px", "at most X%
  * of the column") is a change to this function only.
  */
-export function cameraSlotHeight(colW: number, colH: number, listFloor = SCAN_LIST_FLOOR_PX, toolbar = SCAN_TOOLBAR_PX): number | null {
+export function cameraSlotHeight(colW: number, colH: number, tray = SCAN_TRAY_PX, toolbar = SCAN_TOOLBAR_PX): number | null {
   if (!(colW > 0) || !(colH > 0) || colW >= colH) return null
-  return Math.max(0, Math.floor(Math.min(colW, colH - toolbar - listFloor)))
+  return Math.max(0, Math.floor(Math.min(colW, colH - toolbar - tray)))
 }
 
 /** The share of the canonical square's height the reticle spans (engine/frame.ts: 1 - 2 x 0.06). */
@@ -87,7 +83,7 @@ export const RETICLE_CLEAR_PX = 4
  * THE CAMERA BOX IN ITS SLOT: crop before bars (2026-12-05, WI-3 follow-up).
  *
  * Where the slot is at least as tall as it is wide, the box is the square
- * (`squareSide`), as before. Where the list's two-row floor has made the slot
+ * (`squareSide`), as before. Where the tray under it has made the slot
  * shorter than the column is wide, the box stays FULL WIDTH and the picture is
  * cropped top and bottom by `object-fit: cover` — the canonical square's top
  * and bottom bands, which are the reticle's empty margins — for as long as

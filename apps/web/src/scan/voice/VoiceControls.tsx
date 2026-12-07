@@ -272,7 +272,7 @@ export function VoicePrimer({ onAccept, onClose }: { onAccept: () => void; onClo
       }
     >
       <div className="flex flex-col gap-[14px] text-[14px] leading-[21px] text-text-body">
-        <p>Keep scanning and say what the scanner can’t see. The list fixes itself.</p>
+        <p>Keep scanning and say what the scanner can’t see. Your scans fix themselves.</p>
         <ul className="flex flex-col gap-[6px]">
           <li>
             <b className="text-text-primary">“Reverse holo”</b>, <b className="text-text-primary">“first edition”</b> — sets
