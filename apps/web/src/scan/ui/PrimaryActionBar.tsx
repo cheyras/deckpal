@@ -16,6 +16,9 @@ import { useLayoutEffect, useRef } from 'react'
 import { Icon, type IconName } from '../../components/Icon'
 import { Spinner } from '../../components/ui'
 
+/** The bar's box: shared by the bar and its hidden reserve, so the two cannot differ in height. */
+const BAR_CLASS = 'shrink-0 border-t border-divider-subtle bg-surface-secondary px-[14px] pb-[calc(10px+env(safe-area-inset-bottom))] pt-[10px]'
+
 export function PrimaryActionBar({
   label,
   icon,
@@ -24,6 +27,7 @@ export function PrimaryActionBar({
   disabled,
   softDisabled,
   onClick,
+  reserve = false,
 }: {
   label: string
   icon: IconName
@@ -35,6 +39,16 @@ export function PrimaryActionBar({
    *  for N cards" takes the reader to the first row instead of committing. */
   softDisabled?: boolean
   onClick: () => void
+  /**
+   * KEEP THE BAR'S ROOM WHILE IT IS HIDDEN (2026-12-06). At a count of 0 the bar
+   * is not shown, but an invisible copy of it (same classes, so the same
+   * safe-area and Deck-E padding) sits out of flow at the column's bottom.
+   * Scan.tsx measures the column's `[data-fab-bar]` child, this one or the real
+   * one, and sizes the camera without it — so the camera is the same size
+   * before the first scan as after it, instead of shrinking under the reader's
+   * aim the moment "Verify (1)" appears.
+   */
+  reserve?: boolean
 }) {
   const barRef = useRef<HTMLDivElement>(null)
   const shown = count > 0
@@ -52,13 +66,16 @@ export function PrimaryActionBar({
     }
   }, [shown])
 
-  if (!shown) return null
+  if (!shown) {
+    if (!reserve) return null
+    return (
+      <div data-fab-bar data-fab-bar-reserve aria-hidden="true" className={`${BAR_CLASS} pointer-events-none invisible absolute inset-x-0 bottom-0`}>
+        <div className="h-[44px]" />
+      </div>
+    )
+  }
   return (
-    <div
-      ref={barRef}
-      data-fab-bar
-      className="shrink-0 border-t border-divider-subtle bg-surface-secondary px-[14px] pb-[calc(10px+env(safe-area-inset-bottom))] pt-[10px]"
-    >
+    <div ref={barRef} data-fab-bar className={BAR_CLASS}>
       <button
         type="button"
         disabled={busy || disabled}

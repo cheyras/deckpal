@@ -41,8 +41,9 @@ export const durations = {
   'scanner-voice-proof': 20,
   // Measured ~40s locally: a Vite fixture, Chromium at 428 and 390 with touch.
   'scan-review-list-proof': 50,
-  // Measured ~35s locally: a Vite fixture of the real /scan, five sizes.
-  'scan-layout-proof': 45,
+  // Measured 104s locally (2026-12-06): a Vite fixture of the real /scan, nine
+  // phone sizes x two fake streams (portrait and landscape), empty and seeded.
+  'scan-layout-proof': 115,
   // Measured ~41s locally: a Vite fixture, Chromium at 390, 428 (two heights) with touch and 1280.
   'scan-picker-search-proof': 50,
   // Estimated from local runs: a Vite fixture of the real /scan, four phone sizes, every swipe action.

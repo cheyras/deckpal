@@ -109,5 +109,8 @@ test('deck-card summaries include deleted rows only for the recycle-bin listing'
   assert.match(route, /dc\.user_id = \$2 AND \(d\.deleted_at IS NULL OR \$3::boolean\)/);
   assert.match(route, /function loadRows\(deckId: string, userId: string, includeDeleted = false\)/);
   assert.match(route, /DECK_CARD_SELECT, \[deckId, userId, includeDeleted\]/);
-  assert.match(route, /loadRows\(meta\.id, userId, deleted\)/);
+  // The index loads every deck's rows in one batch (2026-12-06 perf pass), and
+  // must pass the recycle-bin flag through to that batch exactly as it did per deck.
+  assert.match(route, /loadRowsForIndex\(metas\.map\(\(m\) => m\.id\), userId, deleted\)/);
+  assert.match(route, /DECK_CARD_SELECT_MANY, \[deckIds, userId, includeDeleted\]/);
 });

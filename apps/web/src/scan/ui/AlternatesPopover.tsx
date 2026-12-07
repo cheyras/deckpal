@@ -235,7 +235,7 @@ export function AlternatesPopover({
                 }`}
               >
                 <div className="w-[26px] shrink-0">
-                  <CardImage low={m.images.low} high={m.images.high} alt="" radius={4} />
+                  <CardImage low={m.images.low} high={m.images.high} alt="" radius={4} sizes="26px" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[12px] font-bold leading-[16px] text-text-primary">{m.name}</div>
@@ -269,7 +269,7 @@ export function AlternatesPopover({
               }`}
             >
               <div className="w-[26px] shrink-0">
-                <CardImage low={m.images.low} high={m.images.high} alt="" radius={4} />
+                <CardImage low={m.images.low} high={m.images.high} alt="" radius={4} sizes="26px" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[12px] font-bold leading-[16px] text-text-primary">{m.name}</div>

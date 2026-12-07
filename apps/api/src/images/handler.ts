@@ -11,6 +11,7 @@ import {
   isSelfSourced,
   imageSubPathFromUrl,
   objectExists,
+  parseDerivedCardPath,
   parseImagePath,
   publicObjectUrl,
   putStorageAsset,
@@ -22,6 +23,7 @@ import {
   type ParsedImage,
 } from '@deckpal/storage';
 import { selfSourceCardArt } from './selfSource.js';
+import { DERIVED_CACHE_CONTROL, derivedRedirectTarget, serveDerivedCard } from './derived.js';
 
 /**
  * The cloud image tier: `/deckpal/images/*` on Vercel.
@@ -373,6 +375,33 @@ export async function handleImageRequest(
   const subPath = imageSubPathFromUrl(req.url);
   if (subPath === null) {
     sendNotFound(res, 'not an image path');
+    return;
+  }
+
+  // The derived tiers (micro/mini) are made from the stored `low`, never stored
+  // themselves — see derived.ts. Checked first: `parseImagePath` refuses them.
+  const derived = parseDerivedCardPath(subPath);
+  if (derived) {
+    // Cache-busting query strings would each be a fresh CDN key, so a fresh
+    // fetch and resize: send them to the one canonical URL instead (a cached,
+    // byte-free 308), which is all this tier ever serves.
+    const canonical = derivedRedirectTarget(req.url, subPath);
+    if (canonical) {
+      res.statusCode = 308;
+      res.setHeader('Location', canonical);
+      res.setHeader('Cache-Control', DERIVED_CACHE_CONTROL);
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      hardenHeaders(res);
+      res.end('canonical derived image url');
+      return;
+    }
+    try {
+      await serveDerivedCard(res, derived, req.method === 'HEAD');
+    } catch (err) {
+      console.error('[images] derived %s: %s', subPath, (err as Error).message);
+      if (!res.headersSent) sendNotFound(res, 'internal error');
+      else res.end();
+    }
     return;
   }
 

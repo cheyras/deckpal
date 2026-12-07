@@ -207,8 +207,9 @@
    *
    * These are the token's MID tone. `.energy-token` lights the top and shades
    * the bottom from it with color-mix, so a recolour here re-shades the whole
-   * token. The glyph ink is the pair below: dark, as printed, except where the
-   * disc is too dark to carry it (darkness). */
+   * token. The glyph ink is the pair below: dark, as printed, on every type —
+   * darkness too, black on its teal as on the cards (2026-12-06). The light ink
+   * remains for the unknown-type fallback. */
   --color-energy-grass: #4fa83b;
   --color-energy-fire: #e0472c;
   --color-energy-water: #2b9de0;
@@ -2218,4 +2219,41 @@ body {
 @keyframes decke-composer-drop {
   from { transform: translateY(calc(-1 * var(--decke-drop, 0px))); }
   to   { transform: none; }
+}
+
+/* ── Card art blur-up (components/CardImage.tsx) ───────────────────────────
+   The `micro` tier (24 px) is painted first, scaled up under a heavy blur; the
+   real art then dissolves in over it. Scaled past the box so the blur's soft,
+   transparent rim falls outside the clip instead of reading as a halo inside
+   the card's corners. Only opacity animates: it stays on the compositor, so a
+   grid of fifty tiles arriving at once costs no paint per frame. */
+.card-art-micro {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(9px) saturate(1.2);
+  transform: scale(1.14);
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+.card-art-micro[data-ready] {
+  opacity: 1;
+}
+.card-art-img {
+  opacity: 0;
+  transition: opacity 420ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.card-art-img[data-shown] {
+  opacity: 1;
+}
+.card-art-img[data-shown='instant'] {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-art-micro,
+  .card-art-img {
+    transition: none;
+  }
 }

@@ -26,8 +26,9 @@ interface TokenMeta {
   color: string
   /**
    * Which ink the glyph is drawn in. The printed symbols are dark-on-colour,
-   * and so is every token here except the one disc too dark to carry a dark
-   * glyph at 13px.
+   * and so is every token here — darkness included: the printed Darkness
+   * symbol is black on its teal, and the owner asked for it to match the cards
+   * (2026-12-06) rather than invert to white. 'light' stays for the fallback.
    */
   ink: 'dark' | 'light'
 }
@@ -39,7 +40,7 @@ const TOKENS: Record<EnergyType, TokenMeta> = {
   lightning: { color: 'var(--color-energy-lightning)', ink: 'dark' },
   psychic: { color: 'var(--color-energy-psychic)', ink: 'dark' },
   fighting: { color: 'var(--color-energy-fighting)', ink: 'dark' },
-  darkness: { color: 'var(--color-energy-darkness)', ink: 'light' },
+  darkness: { color: 'var(--color-energy-darkness)', ink: 'dark' },
   metal: { color: 'var(--color-energy-metal)', ink: 'dark' },
   fairy: { color: 'var(--color-energy-fairy)', ink: 'dark' },
   dragon: { color: 'var(--color-energy-dragon)', ink: 'dark' },

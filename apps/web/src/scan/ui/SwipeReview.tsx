@@ -40,7 +40,6 @@
 // it grows from the peek pose into the front while the old one is still in
 // flight. "Change" opens the picker in place of the front card.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { CardImage } from '../../components/CardImage'
 import { RarityMark } from '../../components/RarityMark'
 import { Icon } from '../../components/Icon'
 import { directArtUrl } from '../../lib/cardArt'

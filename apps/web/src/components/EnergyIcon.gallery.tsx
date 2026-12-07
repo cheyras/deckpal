@@ -146,7 +146,7 @@ export const energySingleGallery = {
     { label: 'grass', props: { type: 'grass', size: 24 } },
     { label: 'lightning', props: { type: 'lightning', size: 24 } },
     { label: 'psychic', props: { type: 'psychic', size: 24 } },
-    { label: 'darkness (light ink)', props: { type: 'darkness', size: 24 } },
+    { label: 'darkness (dark ink, as printed)', props: { type: 'darkness', size: 24 } },
     { label: 'colorless', props: { type: 'colorless', size: 24 } },
     { label: 'unknown', props: { type: 'mystical', size: 24 } },
   ],
