@@ -203,7 +203,8 @@ function HelpIcon({ size = 18 }: { size?: number }) {
   )
 }
 
-export function Scan() {
+/** `seedFeed` is for the layout fixture only (tests/browser/scanLayoutFixture.tsx): rows already in the list, so the Verify bar shows. The route passes nothing. */
+export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
   const search = useSearch({ from: '/scan' })
   const navigate = useNavigate({ from: '/scan' })
 
@@ -224,15 +225,36 @@ export function Scan() {
   useEffect(() => {
     const el = stageWrapRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
+    // THE ACTION BAR IS NOT THE CAMERA'S (hotfix 2026-12-06). "Verify (N)"
+    // (PrimaryActionBar, `data-fab-bar`) is a child of this column and only
+    // appears once something is scanned. Sizing the camera against the whole
+    // column gave camera + capture bar + the list's two-row floor ALL of it, so
+    // on a 428×781 Safari page the Verify bar was pushed below the screen and
+    // could not be tapped. Its height comes off the column before
+    // `cameraSlotHeight` sees it; it is watched, because it mounts after the
+    // first scan and its height includes the safe-area inset.
+    let bar: Element | null = null
     const measure = () => {
+      const found = el.querySelector(':scope > [data-fab-bar]')
+      if (found !== bar) {
+        if (bar) ro.unobserve(bar)
+        bar = found
+        if (bar) ro.observe(bar)
+      }
       const w = Math.round(el.clientWidth)
-      const h = Math.round(el.clientHeight)
+      const h = Math.round(el.clientHeight - (bar ? bar.getBoundingClientRect().height : 0))
       setStageSize((prev) => (prev && prev.w === w && prev.h === h ? prev : { w, h }))
     }
-    measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
-    return () => ro.disconnect()
+    // The bar mounting or unmounting is a change to this column's own children.
+    const mo = new MutationObserver(measure)
+    mo.observe(el, { childList: true })
+    measure()
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+    }
   }, [step])
   const flyLayerRef = useRef<HTMLDivElement>(null)
   const cameraBoxRef = useRef({ width: 0, height: 0 })
@@ -269,7 +291,7 @@ export function Scan() {
   }, [engineState])
 
   const [stack, setStack] = useState<StackItem[]>([])
-  const [feed, setFeed] = useState<FeedEntry[]>([])
+  const [feed, setFeed] = useState<FeedEntry[]>(() => seedFeed ?? [])
   /** The capture flash (CameraStage): one per capture that becomes, or may become, a row. */
   const [flash, setFlash] = useState<{ seq: number; quad: Quad | null }>({ seq: 0, quad: null })
   /** What the status pill says (statusLine.ts), and which scan its "Scanned ✓" is about. */

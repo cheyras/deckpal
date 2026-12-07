@@ -146,6 +146,45 @@ try {
 } finally {
   await writeFile(path.join(outputDir, 'layout.json'), JSON.stringify(report, null, 2))
   await browser.close()
+}
+// THE VERIFY BAR WITH A BATCH IN THE LIST (2026-12-06). The owner could not
+// commit a big scan: "Verify (N)" sat under the bottom of the screen. With rows
+// seeded, at the visible sizes of an iPhone in Safari, assert that the bar is
+// inside the viewport and that a tap at its centre lands on its button, that the
+// camera starts at or below the app header, and that the reticle stays whole.
+const seededSizes = [{ w: 428, h: 781 }, { w: 428, h: 845 }, { w: 390, h: 664 }, { w: 390, h: 844 }]
+const browser2 = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
+try {
+  for (const s of seededSizes) {
+    const context = await browser2.newContext({ viewport: { width: s.w, height: s.h }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ['camera'] })
+    const page = await context.newPage()
+    await page.goto(`${url}?seed=12`)
+    await page.waitForTimeout(1500)
+    await page.waitForSelector('[data-fab-bar] button', { timeout: 60_000 })
+    await page.waitForTimeout(1500)
+    const m = (await page.evaluate(`(() => {
+      const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight
+      const bar = document.querySelector('[data-fab-bar]').getBoundingClientRect()
+      const btn = document.querySelector('[data-fab-bar] button')
+      const bb = btn.getBoundingClientRect()
+      const hit = document.elementFromPoint(bb.left + bb.width / 2, bb.top + bb.height / 2)
+      const head = document.querySelector('[data-fixture-header]').getBoundingClientRect()
+      const cam = document.querySelector('[data-scan-camera-view]') || document.querySelector('[data-scan-camera-wrap]')
+      const cb = cam.getBoundingClientRect()
+      return { vh, barTop: bar.top, barBottom: bar.bottom, btnBottom: bb.bottom, tappable: !!hit && (hit === btn || btn.contains(hit)), label: btn.textContent, headerBottom: head.bottom, camTop: cb.top, camW: cb.width, camH: cb.height }
+    })()`)) as { vh: number; barTop: number; barBottom: number; btnBottom: number; tappable: boolean; label: string; headerBottom: number; camTop: number; camW: number; camH: number }
+    const tag = `seeded-${s.w}x${s.h}`
+    report[tag] = m
+    await page.screenshot({ path: path.join(outputDir, `scan-${tag}.png`) })
+    assert.ok(m.barBottom <= m.vh + 0.5, `${tag}: the Verify bar is inside the viewport (bottom ${m.barBottom} of ${m.vh})`)
+    assert.ok(m.tappable, `${tag}: a tap on "${m.label}" lands on the button`)
+    assert.ok(m.camTop >= m.headerBottom - 0.5, `${tag}: the camera starts below the header (${m.camTop} vs ${m.headerBottom})`)
+    assert.ok(m.camW * RETICLE_SPAN_FRAC + 2 * RETICLE_CLEAR_PX <= m.camH + 1, `${tag}: the whole reticle is on screen`)
+    await context.close()
+  }
+} finally {
+  await writeFile(path.join(outputDir, 'layout.json'), JSON.stringify(report, null, 2))
+  await browser2.close()
   await server.close()
 }
 console.log(JSON.stringify(report, null, 1))
