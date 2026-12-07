@@ -8,7 +8,8 @@
  *
  * Flags: --fps 8 (detect cadence)  --busy-ms 500 (capture busy window)
  *        --lock-ticks N (default: the shipping DEFAULT_LOCK_TICKS)
- *        --no-rearm (replay the policy without the look re-arm, ui/rearm.ts)
+ *        --no-size-gate (replay the policy without the size gate, ui/sizeGate.ts)
+ *        --tuning '{"settleTicks":1}' (the presentation machine's thresholds, ui/presentation.ts)
  *        --batch 16 (LC050 frames per sidecar call)  --timeline-every 8 (ticks)
  *        --out <dir> (default ~/deckpal-data/video-bench)
  *        --aim x,y,side (point the phone: the engine square's SOURCE rect; phone.ts aimedGeometry)
@@ -16,6 +17,9 @@
  *          around the quad when has_obj < acquire; the crop's presence, the first look's quad)
  *        --second-look-scale 1.3  --second-look-gate reticle|any  --second-look-agree 0.5
  *        --second-look-quad first|second (defaults: the engine's)
+ *        --rereads N (write up to N more crops of each fired card while the
+ *          episode is WATCHING it on the same lock: the strip re-read's frames,
+ *          scan/ui/stripReread.ts; scored by strip_vote.ts)
  *
  * Per video, under <out>/<videoId>/:
  *   captures/<t>.jpg      the 480x670 crops the device would have POSTed
@@ -41,6 +45,7 @@ import { fileURLToPath } from 'node:url'
 import type { Quad } from '../../../apps/web/src/scan/engine/contract'
 import { oppositeSideRatio, quadAspectRatio, type ImageDataLike, type Rect } from '../../../apps/web/src/scan/engine/geometry'
 import { CANONICAL_SIZE } from '../../../apps/web/src/scan/engine/frame'
+import { quadSharpness } from '../../../apps/web/src/scan/engine/sharpness'
 import { MODEL_SIZE, rgbaToBGRPlanar } from '../../../apps/web/src/scan/engine/preprocess'
 import { DEFAULT_ACQUIRE } from '../../../apps/web/src/scan/engine/gate'
 import {
@@ -87,7 +92,7 @@ function arg(name: string, dflt: string): string {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : dflt
 }
 /** Flags that take no value: they must not swallow the argument after them. */
-const BOOLEAN_FLAGS = new Set(['--no-rearm', '--second-look'])
+const BOOLEAN_FLAGS = new Set(['--no-size-gate', '--second-look'])
 
 function positional(): string[] {
   const out: string[] = []
@@ -222,9 +227,13 @@ const tName = (tMs: number) => (tMs / 1000).toFixed(3).padStart(8, '0')
 interface TrackLog {
   firstLockMs: number
   firedMs: number | null
-  regionTicks: number
+  /** Lock ticks held because the episode was WATCHING: the card taken still in view. */
+  watchingTicks: number
   busyTicks: number
-  refractoryTicks: number
+  cardBackTicks: number
+  farTicks: number
+  /** Lock ticks after a break that had not settled yet. */
+  settlingTicks: number
   logged: Set<string>
 }
 
@@ -233,9 +242,9 @@ interface CaptureRow {
   t: number
   i: number
   file: string
-  suppressed: false | 'region' | 'busy'
-  /** 'look': a repeat the look re-arm let through. */
-  why?: 'look'
+  suppressed: false | 'watching' | 'busy' | 'cardback' | 'far'
+  /** Why the presentation episode fired (presentation.ts): first, disturbed, drift (a silent probe). */
+  fireKind?: string
   trackId: number
   trackAge: number
   quad: number[][] | null
@@ -248,8 +257,8 @@ interface CaptureRow {
   parallel: number | null
   motionPx: number | null
   sharpness: number
-  regionCount: number
-  regionsExpired: number
+  /** The presentation machine's state when the row was written. */
+  state: string
   trackFiredAt?: number | null
 }
 
@@ -284,7 +293,8 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
   const knobs: PolicyKnobs & { lockTicks?: number; aim?: string; secondLook?: Record<string, unknown> } = {
     busyMs,
     lockTicks,
-    rearm: !process.argv.includes('--no-rearm'),
+    sizeGate: !process.argv.includes('--no-size-gate'),
+    ...(arg('tuning', '') ? { tuning: JSON.parse(arg('tuning', '{}')) } : {}),
     ...(aim ? { aim: aimArg } : {}),
     ...(secondLook
       ? { secondLook: { scale: secondLookScale, gate: secondLookGate, agree: secondLookAgree, quad: secondLookQuad } }
@@ -295,10 +305,20 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
     ? aimedGeometry(probe.width, probe.height, { x: aim[0], y: aim[1], side: aim[2] })
     : phoneGeometry(probe.width, probe.height)
   const outDir = path.join(outRoot, videoId)
-  for (const d of ['captures', 'suppressed']) fs.rmSync(path.join(outDir, d), { recursive: true, force: true })
+  for (const d of ['captures', 'suppressed', 'rereads']) fs.rmSync(path.join(outDir, d), { recursive: true, force: true })
   fs.mkdirSync(path.join(outDir, 'captures'), { recursive: true })
   fs.mkdirSync(path.join(outDir, 'suppressed'), { recursive: true })
   const framesOut = fs.createWriteStream(path.join(outDir, 'frames.jsonl'))
+  // THE STRIP RE-READ'S FRAMES (--rereads N): after a fire, every later tick on
+  // which the episode is still WATCHING and the engine still locks the fired
+  // track yields one more crop of the same card, warped exactly as the capture
+  // was. Up to N per fire, inside REREAD_WINDOW_MS of the shutter. Every
+  // eligible tick is written (not a subset): `strip_vote.ts` replays the
+  // device's own frame plan (stripReread.ts) over them.
+  const maxRereads = Number(arg('rereads', '0'))
+  const REREAD_WINDOW_MS = 4000
+  const rereadRows: Record<string, unknown>[] = []
+  let reread: { fire: string; trackId: number; t0: number; n: number } | null = null
   const rows: CaptureRow[] = []
 
   console.log(
@@ -327,11 +347,21 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
     stableTicks: 0,
     lockEligibleTicks: 0,
     lockTicks: 0,
+    /** `episode-miss` records, and the ones the pill would have announced (scan/ui/missedFlip.ts). */
+    episodeMisses: 0,
+    missNotices: 0,
     captures: 0,
     captureFailures: 0,
-    regionSuppressedTicks: 0,
+    /** Lock ticks the episode held: the card taken, still there. */
+    watchingTicks: 0,
+    /** Captures by why the episode fired. */
+    firstFires: 0,
+    disturbedFires: 0,
+    driftFires: 0,
     busyTicks: 0,
-    lookFires: 0,
+    cardBackTicks: 0,
+    /** Lock ticks the size gate held (ui/sizeGate.ts): the card too small to read. */
+    farTicks: 0,
     /** Second look (--second-look): ticks that ran it, ticks whose answer it
      *  replaced, and ticks it lifted from below the acquire threshold to above. */
     secondLookTicks: 0,
@@ -354,9 +384,9 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
   async function writeCrop(
     s: TickState,
     f: StreamFrame,
-    kind: 'fire' | 'region' | 'busy',
+    kind: 'fire' | 'watching' | 'busy' | 'cardback' | 'far',
     motionPx: number | undefined,
-    why?: 'look',
+    fireKind?: string,
   ): Promise<CaptureRow | null> {
     const locked = s.locked!
     const cap = captureFromSquare(locked, f.square)
@@ -371,7 +401,7 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
       i: f.index,
       file: rel,
       suppressed: kind === 'fire' ? false : kind,
-      ...(why ? { why } : {}),
+      ...(fireKind ? { fireKind } : {}),
       trackId: locked.id,
       trackAge: locked.age,
       quad: rq(cap.quad),
@@ -384,8 +414,7 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
       parallel: r3(oppositeSideRatio(cap.quad)),
       motionPx: motionPx === undefined ? null : r1(motionPx),
       sharpness: Math.round(laplacianVariance(cap.pixels)),
-      regionCount: policy.regionCount,
-      regionsExpired: policy.regionsExpired,
+      state: policy.state,
     }
     rows.push(row)
     const tile: Tile = {
@@ -400,9 +429,10 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
   }
 
   async function onTick(f: StreamFrame, out: RawModelOut & { h1?: number }, work: ImageDataLike): Promise<void> {
-    const s = engine.tick(out.points, out.hasObj, work)
+    // The spot the episode watches is read on this tick's pixels (engine.watch).
+    const s = engine.tick(out.points, out.hasObj, work, policy.watchQuad())
     const motionBy = motion.update([...s.stable, ...s.pending])
-    const outcome = policy.decide(f.tMs, s, { look: s.look })
+    const outcome = policy.decide(f.tMs, s, { look: s.look, spotLook: s.spotLook })
     stats.ticks++
     if (s.gateOpen) stats.gateOpenTicks++
     if (s.observed) stats.observedTicks++
@@ -414,17 +444,19 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
     if (stableWhy.some((w) => !w.length)) stats.lockEligibleTicks++
     for (const ws of stableWhy) for (const w of ws) bump(blockers.stable, w)
     if (s.locked) stats.lockTicks++
+    if (policy.miss.miss) stats.episodeMisses++
+    if (policy.miss.notice) stats.missNotices++
 
     let event: string | null = outcome.kind === 'none' ? null : outcome.kind
     const locked = s.locked
     if (locked) {
       let log = tracks.get(locked.id)
       if (!log) {
-        log = { firstLockMs: f.tMs, firedMs: null, regionTicks: 0, busyTicks: 0, refractoryTicks: 0, logged: new Set() }
+        log = { firstLockMs: f.tMs, firedMs: null, watchingTicks: 0, busyTicks: 0, cardBackTicks: 0, farTicks: 0, settlingTicks: 0, logged: new Set() }
         tracks.set(locked.id, log)
       }
       if (outcome.kind === 'fire') {
-        const row = await writeCrop(s, f, 'fire', motionBy.get(locked.id), outcome.why)
+        const row = await writeCrop(s, f, 'fire', motionBy.get(locked.id), outcome.fireKind)
         if (!row) {
           // index.ts:838 throws; Scan.tsx:1217-1221 releases the hold.
           policy.failed(locked.id)
@@ -432,14 +464,23 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
           event = 'capture-failed'
         } else {
           policy.captured(f.tMs, (locked.raw ?? locked.quad) as Quad, locked.id, lastPixels!)
+          reread = maxRereads > 0 ? { fire: row.file, trackId: locked.id, t0: f.tMs, n: 0 } : null
           stats.captures++
-          if (outcome.why === 'look') stats.lookFires++
+          if (outcome.fireKind === 'first') stats.firstFires++
+          else if (outcome.fireKind === 'drift') stats.driftFires++
+          else stats.disturbedFires++
           log.firedMs = f.tMs
         }
-      } else if (outcome.kind === 'region' || outcome.kind === 'busy') {
-        if (outcome.kind === 'region') {
-          log.regionTicks++
-          stats.regionSuppressedTicks++
+      } else if (outcome.kind === 'watching' || outcome.kind === 'busy' || outcome.kind === 'cardback' || outcome.kind === 'far') {
+        if (outcome.kind === 'watching') {
+          log.watchingTicks++
+          stats.watchingTicks++
+        } else if (outcome.kind === 'cardback') {
+          log.cardBackTicks++
+          stats.cardBackTicks++
+        } else if (outcome.kind === 'far') {
+          log.farTicks++
+          stats.farTicks++
         } else {
           log.busyTicks++
           stats.busyTicks++
@@ -450,11 +491,40 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
           log.logged.add(outcome.kind)
           await writeCrop(s, f, outcome.kind, motionBy.get(locked.id))
         }
-      } else if (outcome.kind === 'refractory') {
-        log.refractoryTicks++
+      } else if (outcome.kind === 'settling') {
+        log.settlingTicks++
       }
     }
     if (event) lastEvents.push(event)
+
+    if (reread && outcome.kind !== 'fire') {
+      if (policy.state !== 'watching' || f.tMs - reread.t0 > REREAD_WINDOW_MS || reread.n >= maxRereads) reread = null
+      else if (locked && locked.id === reread.trackId) {
+        const cap = captureFromSquare(locked, f.square)
+        if (cap) {
+          const jpeg = await encodeJpeg(cap.pixels)
+          const dir = `rereads/${path.basename(reread.fire, '.jpg')}`
+          fs.mkdirSync(path.join(outDir, dir), { recursive: true })
+          const rel = `${dir}/${tName(f.tMs)}.jpg`
+          fs.writeFileSync(path.join(outDir, rel), jpeg)
+          reread.n++
+          rereadRows.push({
+            fire: reread.fire,
+            file: rel,
+            t: r3(f.tMs / 1000),
+            dtMs: Math.round(f.tMs - reread.t0),
+            trackId: locked.id,
+            // The engine's focus measure (EngineState.sharpness: quadSharpness
+            // on the canonical working image) and the crop's own blur score.
+            sharpness: (() => {
+              const q = quadSharpness(work, (locked.raw ?? locked.quad) as Quad)
+              return q == null ? null : Math.round(q)
+            })(),
+            lap: Math.round(laplacianVariance(cap.pixels)),
+          })
+        }
+      }
+    }
 
     framesOut.write(
       JSON.stringify({
@@ -473,9 +543,15 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
         }),
         pending: s.pending.map((t) => ({ id: t.id, age: t.age })),
         locked: locked?.id ?? null,
-        // The lock's look (EngineState.look), so the re-arm's thresholds can be re-fitted offline.
+        // The missed-flip watch (scan/ui/missedFlip.ts): an `episode-miss`
+        // declared on this tick, and whether the pill would have said so.
+        ...(policy.miss.miss ? { miss: policy.miss.miss } : {}),
+        ...(policy.miss.notice ? { notice: 1 } : {}),
+        // The lock's look (EngineState.look) and the spot's (spotLook), so the
+        // episode's thresholds (presentation.ts) can be re-fitted offline.
         ...(s.look ? { look: Buffer.from(s.look).toString('base64') } : {}),
-        regions: policy.regionCount,
+        ...(s.spotLook ? { spot: Buffer.from(s.spotLook).toString('base64') } : {}),
+        st: policy.state,
         ...(event ? { event } : {}),
       }) + '\n',
     )
@@ -501,7 +577,7 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
         .raw()
         .toBuffer()
       const fired = lastEvents.includes('fire')
-      const supp = lastEvents.includes('region') || lastEvents.includes('busy')
+      const supp = lastEvents.includes('watching') || lastEvents.includes('busy') || lastEvents.includes('cardback') || lastEvents.includes('far')
       timeline.push({
         image: { data: small, width: 208, height: 208, channels: 3 },
         lines: [
@@ -570,10 +646,17 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
   // Annotate suppressed rows with whether their track ever fired, then write.
   for (const row of rows) if (row.suppressed) row.trackFiredAt = tracks.get(row.trackId)?.firedMs != null ? r3(tracks.get(row.trackId)!.firedMs! / 1000) : null
   fs.writeFileSync(path.join(outDir, 'captures.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : ''))
+  if (maxRereads > 0) {
+    const body = rereadRows.map((r) => JSON.stringify(r)).join('\n')
+    fs.writeFileSync(path.join(outDir, 'rereads.jsonl'), body + (rereadRows.length ? '\n' : ''))
+  }
 
   const lockEpisodes = [...tracks.values()]
-  const regionOnly = lockEpisodes.filter((l) => l.firedMs === null && l.regionTicks > 0)
+  /** Locked tracks that never fired because the episode was watching: the card taken, still there (or a new one the episode never saw break). */
+  const watchingOnly = lockEpisodes.filter((l) => l.firedMs === null && l.watchingTicks > 0)
   const busyDeferred = lockEpisodes.filter((l) => l.busyTicks > 0)
+  const cardBackOnly = lockEpisodes.filter((l) => l.firedMs === null && l.cardBackTicks > 0)
+  const farOnly = lockEpisodes.filter((l) => l.firedMs === null && l.farTicks > 0)
   const sharp_ = rows.filter((r) => !r.suppressed).map((r) => r.sharpness).sort((a, b) => a - b)
   const summary = {
     videoId,
@@ -588,9 +671,14 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
     blockers,
     lockedTracks: lockEpisodes.length,
     capturedTracks: lockEpisodes.filter((l) => l.firedMs !== null).length,
-    regionSuppressedTracks: regionOnly.length,
+    watchingHeldTracks: watchingOnly.length,
     busyDeferredTracks: busyDeferred.length,
     busyDeferredThenFired: busyDeferred.filter((l) => l.firedMs !== null).length,
+    /** Locked tracks the card-back gate refused and that never fired. */
+    cardBackTracks: cardBackOnly.length,
+    /** Locked tracks the size gate held and that never fired: footage cannot
+     *  come closer when told to, so these are the gate's cost on a video. */
+    farTracks: farOnly.length,
     sharpness: sharp_.length
       ? { min: sharp_[0], median: sharp_[Math.floor(sharp_.length / 2)], max: sharp_[sharp_.length - 1] }
       : null,
@@ -599,7 +687,7 @@ async function replayVideo(input: string, lc050: Lc050, outRoot: string): Promis
 
   const title = [
     `${videoId}  ${probe.width}x${probe.height}  ${probe.durationS.toFixed(1)}s  square ${geo.nativeSquarePx}px native  @${fps}Hz`,
-    `ticks ${stats.ticks}  lock ticks ${stats.lockTicks}  locked tracks ${lockEpisodes.length}  captures ${stats.captures}  region-suppressed tracks ${regionOnly.length}  busy-deferred ${busyDeferred.length}`,
+    `ticks ${stats.ticks}  lock ticks ${stats.lockTicks}  locked tracks ${lockEpisodes.length}  captures ${stats.captures}  watching-held tracks ${watchingOnly.length}  busy-deferred ${busyDeferred.length}`,
   ]
   await contactSheet(captureTiles, { thumbW: 192, thumbH: 268, cols: 8, title, out: path.join(outDir, 'contact.png') })
   if (suppressedTiles.length) {
@@ -636,11 +724,11 @@ async function main(): Promise<void> {
   } finally {
     await lc050.close()
   }
-  console.log('\nvideo            ticks  lockTicks  lockedTrk  captures  regionSupTrk  busyDefTrk  sharpness(med)  wall')
+  console.log('\nvideo            ticks  lockTicks  lockedTrk  captures  watchHeldTrk  busyDefTrk  cardBackTrk  sharpness(med)  wall')
   for (const s of results as Array<Record<string, any>>) {
     console.log(
       `${String(s.videoId).padEnd(16)} ${String(s.ticks).padStart(5)}  ${String(s.lockTicks).padStart(9)}  ${String(s.lockedTracks).padStart(9)}  ` +
-        `${String(s.captures).padStart(8)}  ${String(s.regionSuppressedTracks).padStart(12)}  ${String(s.busyDeferredTracks).padStart(10)}  ` +
+        `${String(s.captures).padStart(8)}  ${String(s.watchingHeldTracks).padStart(12)}  ${String(s.busyDeferredTracks).padStart(10)}  ${String(s.cardBackTracks).padStart(11)}  ` +
         `${String(s.sharpness?.median ?? '-').padStart(14)}  ${s.replay.wallS}s`,
     )
   }

@@ -135,6 +135,10 @@ Vercel function. Only the way the context is built differs; no tool was rewritte
   resource_metadata="<origin>/.well-known/oauth-protected-resource"` (added 2026-08-10, issue #29),
   plus `error="invalid_token"` when a credential was presented (2026-09-26), which is what tells an
   OAuth client whose one-hour access token ran out to refresh rather than start over.
+- A request body the 1 MB JSON parser refuses is answered in JSON before the token is looked at
+  (2026-12-05): not JSON ⇒ `400` with the JSON-RPC parse error
+  `{"jsonrpc":"2.0","error":{"code":-32700,…},"id":null}`; over 1 MB ⇒ `413`
+  `{ error: { code: "payload_too_large" } }`. Never express's HTML error page.
   A spec-compliant client that reads this hint runs real OAuth discovery and lands on a working
   `/authorize` — see below — instead of guessing one and 404ing against the SPA.
 - **Two credential paths offered, one credential.** OAuth 2.1 + PKCE + dynamic client registration
@@ -402,7 +406,9 @@ Vercel function. Only the way the context is built differs; no tool was rewritte
   `(Item)` — read by the same parser — untouched.
 - **Same name is not same card, and `card.playable_fingerprint` is what knows the difference.**
   A SHA-256 over name + gameplay attributes (attacks, abilities, weaknesses, resistances,
-  retreat, types) and never over print fields, so rows sharing one are the SAME CARD in
+  retreat, types) and never over print fields — rules text compared with Energy symbols
+  spelled out, so "Basic {R} Energy" and "Basic Fire Energy" printings are one card (and
+  `search_cards`' `text` filter matches either spelling) — so rows sharing one are the SAME CARD in
   different printings and may be swapped; rows sharing only a NAME may not. Of 1,409
   Standard-legal names, 897 have several printings and **218 are several different cards** —
   `Shaymin` sv08.5-087 (70 HP, $0.20) is not `Shaymin` sv10-010 (80 HP, $0.83). `search_cards`
@@ -862,6 +868,9 @@ archetype, so "new matchup" and "met three times" are counts rather than guesses
 
     `detail: 'turns'` adds the board as each turn began (at most 11,000 characters). Players are
     "me"/"opp", or escaped screen names when the reader is unknown.
+    The handler also returns a `structured` echo (`closeGame`, `endReason`, `ownerKnown`,
+    `finalPrizes`, `lateLeadChange`, `reviewDepth`; 2026-11-17) that is Deck-E-only — it drives the
+    Quick tier's close-game consult note — and is NOT on the MCP wire (`toCallToolResult` drops it).
 17b. **`battle_turn_review`** — `{ deck_id, log_id, turn, player_name? }` (added 2026-10-14).
     `GET /decks/:id/logs/:logId/turns/:turn/review`: the battle simulator's strongest pilot on
     one of the reader's turns of a stored PTCG Live game (`reviewTurn` in

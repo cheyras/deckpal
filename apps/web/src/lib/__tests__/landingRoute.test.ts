@@ -47,6 +47,7 @@ test('the privacy page renders chrome-free and signed-out, on either base path',
     const route = (path: string) => base.replace(/\/$/, '') + path
     assert.equal(isChromelessPathname(route('/privacy'), base), true)
     assert.equal(isChromelessPathname(route('/connect'), base), true)
+    assert.equal(isChromelessPathname(route('/features'), base), true)
     assert.equal(isChromelessPathname(route('/privacy/'), base), true)
     assert.equal(isChromelessPathname(route('/privacyx'), base), false)
   }
@@ -139,4 +140,25 @@ test('isSafeNextPath agrees with safeNextPath — one predicate, not two', () =>
   assert.equal(isSafeNextPath('/\t/evil.example', ORIGIN), false)
   assert.equal(isSafeNextPath('//evil.example', ORIGIN), false)
   assert.equal(isSafeNextPath(undefined, ORIGIN), false)
+})
+
+test('a sign-in surface is never a place to return to after signing in', () => {
+  // `/auth?next=/signed-out` signed a visitor in and, one navigation later,
+  // out again: /signed-out clears any session it finds, by design. `next=/auth`
+  // put the form straight back up, which reads as "sign-in did nothing".
+  for (const base of ['/', '/deckpal/']) {
+    const at = (path: string) => safeNextPath(base.replace(/\/$/, '') + path, ORIGIN, base)
+    assert.equal(at('/signed-out'), null)
+    assert.equal(at('/signed-out/'), null)
+    assert.equal(at('/signed-out?x=1#y'), null)
+    assert.equal(at('/auth'), null)
+    assert.equal(at('/auth?mode=signup&next=%2Flists'), null)
+    assert.equal(at('/auth/reset'), null)
+    // Dot segments resolve before the check, exactly as the navigation would.
+    assert.equal(at('/lists/../signed-out'), null)
+    // Neighbours that only share a prefix, and the consent screen, still pass.
+    assert.notEqual(at('/authorize?response_type=code'), null)
+    assert.notEqual(at('/auth-something'), null)
+    assert.notEqual(at('/lists'), null)
+  }
 })

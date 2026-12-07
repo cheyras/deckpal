@@ -259,6 +259,8 @@
   "{\"case\":\"payment-history\",\"width\":390}",
   "{\"case\":\"payment-history-proof\",\"width\":1280}",
   "{\"case\":\"payment-history-proof\",\"width\":390}",
+  "{\"case\":\"failed-submit-keeps-focus-in-form\",\"width\":1440}",
+  "{\"case\":\"failed-submit-keeps-focus-in-form\",\"width\":390}",
   "{\"case\":\"pill-signin-returns-to-next\",\"width\":1440}",
   "{\"case\":\"pill-signin-returns-to-next\",\"width\":390}",
   "{\"case\":\"privacy-footer-link\",\"label\":\"cloud\",\"width\":1280}",
@@ -298,6 +300,14 @@
   "{\"case\":\"route-split-navigation\",\"label\":\"selfhost\"}",
   "{\"case\":\"scan-camera\"}",
   "{\"case\":\"scan-harness-opencv\"}",
+  "{\"case\":\"scan-layout-proof\",\"width\":1280}",
+  "{\"case\":\"scan-layout-proof\",\"width\":390}",
+  "{\"case\":\"scan-layout-proof\",\"width\":428}",
+  "{\"case\":\"scan-picker-search-proof\",\"width\":1280}",
+  "{\"case\":\"scan-picker-search-proof\",\"width\":390}",
+  "{\"case\":\"scan-picker-search-proof\",\"width\":428}",
+  "{\"case\":\"scan-review-list-proof\",\"width\":390}",
+  "{\"case\":\"scan-review-list-proof\",\"width\":428}",
   "{\"case\":\"scanner-voice-proof\",\"width\":1440}",
   "{\"case\":\"scanner-voice-proof\",\"width\":390}",
   "{\"case\":\"second-device-stable-identity\",\"label\":\"cloud\",\"width\":1440}",
@@ -340,5 +350,8 @@
   "{\"case\":\"skill-page\",\"label\":\"cloud\",\"width\":1280}",
   "{\"case\":\"skill-page\",\"label\":\"cloud\",\"width\":390}",
   "{\"case\":\"skill-page-from-connect\",\"label\":\"cloud\",\"width\":1280}",
-  "{\"case\":\"skill-page-from-connect\",\"label\":\"cloud\",\"width\":390}"
+  "{\"case\":\"skill-page-from-connect\",\"label\":\"cloud\",\"width\":390}",
+  "{\"case\":\"landing-home-features\",\"label\":\"cloud\",\"width\":390}",
+  "{\"case\":\"landing-home-features\",\"label\":\"cloud\",\"width\":1440}",
+  "{\"case\":\"landing-reduced-motion\",\"label\":\"cloud\",\"width\":390}"
 ]

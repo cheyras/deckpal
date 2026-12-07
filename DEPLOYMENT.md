@@ -94,7 +94,7 @@ pnpm --filter @deckpal/db migrate:status
 # exits 1 ("not one row could be hashed"). On a fresh project skip both here;
 # refresh-catalog.sh (step 6) runs them after it imports, and after any other
 # first import (e.g. step 5) run them then.
-pnpm --filter deckpal-api fingerprint:index
+pnpm --filter deckpal-api fingerprint:index --all
 pnpm --filter deckpal-api identical-prints:index
 ```
 
@@ -114,8 +114,14 @@ pnpm --filter deckpal-api identical-prints:index
 > The following `identical-prints:index` pass writes the safe ordinary-print
 > groups used by deck ownership; promo sets are excluded, and stamped variants
 > are filtered when ownership is resolved. `scripts/refresh-catalog.sh` runs
-> both passes after every import. After changing `fingerprint.ts` itself, run
-> `fingerprint:index --all` and then rerun `identical-prints:index`.
+> both passes after every import, and since 2026-11-17 it runs
+> `fingerprint:index --all` (every row, writing only the ones whose hash moved),
+> so a change to `fingerprint.ts` heals on the next weekly refresh with no manual
+> step. To apply one sooner, or by hand outside the refresh, run
+> `fingerprint:index --all` and then `identical-prints:index`; never the NULL-only
+> form after a definition change, which would leave old rows on the old hash and
+> break reprint legality between them. `fingerprint:index --all --dry-run` reports
+> how many rows (and which cards) would change and writes nothing.
 
 > **On 075 (OAuth connections) and the deploy window.** Apply it before, or
 > right after, the deploy that ships it. Until it is applied, every existing
@@ -352,6 +358,7 @@ legacy API keys does not remove DeckPal's own HS256 verifier.
 | `DECKPAL_PUBLIC_ORIGIN` | optional, `https://deckpal.app` | The site's public origin, without a trailing slash. Read by the OAuth discovery routes (`apps/api/src/oauthServer.ts`, which otherwise derive it from the `Host` header) and by the search-engine sitemaps (`apps/api/src/sitemaps.ts`, which otherwise use `https://deckpal.app`). Set it only on a fork served from another domain, or every sitemap URL points at deckpal.app. |
 | `SUPABASE_MODE` | `1` | **Set in cloud, unset in self-host — and the billing tier is off without it.** It selects the RLS request-transaction middleware and the `SECURITY DEFINER` write path, and `billingAvailable()` requires it, so an unset value makes `GET /health` answer `billingGate: "self-host"` and every money route refuse, no matter how correct the four Stripe variables are. It also gates the migration runner: `packages/db` **skips every `-- @supabase-only` migration when it is unset** — 19 of them, from `021_rls_policies` through `065_admin_security`, including all the RLS policies and the billing write path (054, 056, 058, 059, 060, 062). The CLI prints each one as `SKIPPED` and ends with a warning giving the count; on a cloud deployment that warning means the run was wrong, not finished. Load it before any migration run. |
 | `DECKE_VERCEL_AI_GATEWAY_KEY` | `<Vercel AI Gateway key>` | **Deck-E's brain. Unset = his chat is off.** The credential `POST /api/chat` and the deck import fix (`POST /api/decks/import/fix`) use to reach the Vercel AI Gateway. **Unset means every chat request 503s** and the client hides the character's entry point — fail-closed, and reported rather than silent: the API warns on boot and returns `deckeGate` on `GET /health` (`configured` / `unset` / `borrowed`). **It must be a key with paid credits attached.** A free-tier key authenticates fine and lists every model, then returns a bare `429` — no `retry-after`, no `x-ratelimit-*` headers — on *every* model, so a model fallback does not help and retrying only burns budget. **Deliberately separate from `AI_GATEWAY_API_KEY`**, which belongs to the marketing image generator (`scripts/gen-marketing-images.mjs`): two keys means Deck-E's per-user spend is legible on its own and revocable without breaking a build script. Local development falls back to `AI_GATEWAY_API_KEY` when this is unset; **production never falls back**, because quietly billing the wrong key is worse than being off. |
+| `ANTHROPIC_API_KEY` | optional, `sk-ant-…` (the owner's own Anthropic API key) | **Anthropic-direct with Gateway fallback. Unset = gateway-only, exactly as before — a legitimate state, so it fails soft by design.** When set, every call to an **Anthropic** model (chat tiers, triage, consult, Deep Think, the import fix — end-user calls included) goes to the Anthropic API first on this key (`apps/api/src/decke/aiRoute.ts`). If Anthropic refuses because the account cannot pay — HTTP 402 / `billing_error`, "credit balance is too low", "reached your specified API usage limits", a 429 with `enforced_spend_limit_reached` (the monthly spend cap), or a 401 rejected key — the **same request** is retried through the Gateway on `DECKE_VERCEL_AI_GATEWAY_KEY`, before any output reaches the reader, and the process skips the direct road for 60 s. Every other error (bad request, plain 429 rate limit, 5xx, 529 overload, network) is returned as-is, never retried on the Gateway. Non-Anthropic models always use the Gateway. **Metering is identical on both roads:** the direct road prices Anthropic's token report at the Gateway's published per-token rates (`DIRECT_MODELS`; the boot model check warns and `/health` lists `deckeModels.priceDrift` if the Gateway's prices move). `DECKE_VERCEL_AI_GATEWAY_KEY` is still required (the fallback, and every other lab). **Observable:** one boot line `[ai-route] mode: …`, `GET /health` → `aiRoute: "anthropic-direct" \| "gateway-only" \| "gateway-only-malformed-key"` (a value without the `sk-ant-` prefix is ignored and warned about), one `[ai-route]` log line per fallback, and `decke_ai_operation.route` = `direct` / `gateway` / `gateway_fallback` per call (migration 092; until 092 is applied the route is simply not recorded). Never logged. **Set it with `pnpm ai:set-anthropic-key`** (hidden prompt, writes `.env` and Vercel Production via stdin; optional Preview/Development), then redeploy Production. Note: a shell that loads `.env` also hands this key to Claude Code and any Anthropic SDK in it. |
 | `DESIGN_EDITOR_USER_ID` | `<existing auth.users UUID>` | Trusted one-time cloud initialization input for Owner after 068; must identify an existing app_user. Existing initialized deployments seed Owner from admin_state.bootstrap_owner. Runtime authority is protected canonical membership. Missing owner/schema is visible on /health. Preview uses the same gates. |
 | `DECKE_ENTITLED_USER_IDS` | retired compatibility input | The server may pass this legacy argument to signature-compatible bootstrap, but 068 does not import new grants. It does not grant Scanner/Deck-E or experimental eligibility. Use canonical role plus lifecycle/opt-in; reviewed migration handles prior rows. |
 | `LABELER_ENTITLED_USER_IDS` | retired compatibility input | Not an authorization list after 068. Existing legacy labeler assignments retain their narrow developer permissions through reviewed migration; no new account is silently promoted and Contributor gets no admin.access. |
@@ -1087,6 +1094,14 @@ the cloud root `/` and the self-host base `/deckpal/`. When retiring an
 announcement, remove its metadata, asset and unused exact ignore exceptions
 together.
 
+The template set logos (`apps/web/public/set-logos/<setId>.webp`, made by
+`tools/set-logo-templates/`) follow the same two boundaries with one directory
+exception, `!apps/web/public/set-logos/*.webp`, in both files. The same
+`check-precache.mjs` gate reads every `/set-logos/…` and `/brand/…` path out of
+`apps/web/src/lib/releasedSetAssets.ts` and fails the build if one is missing
+from `dist/`. `.vercelignore` also drops `/tools/set-logo-templates` from the
+upload: nothing deployed reads it.
+
 ### Static asset caching (`vercel.json` → `headers`)
 
 Vercel serves every static file as `public, max-age=0, must-revalidate` by
@@ -1531,9 +1546,9 @@ needs no new setting or deployment step.
    - everything else that is not a static file (`/assets/…` or a path with a
      file extension) → the SPA (`index.html`)
 
-   Before any of those, `middleware.ts` serves the prerendered landing and
-   connect documents for exactly `/` and `/connect`, because Vercel serves the
-   real `index.html` for `/` before it applies rewrites.
+   Before any of those, `middleware.ts` serves the prerendered landing,
+   connect and features documents for exactly `/`, `/connect` and `/features`,
+   because Vercel serves the real `index.html` for `/` before it applies rewrites.
 
 ### 5. Run the data-migration script (existing data)
 
@@ -1575,7 +1590,7 @@ manual, and `image-warm.yml` follows each catalog refresh.
 
 | Workflow | Schedule | What it does |
 |---|---|---|
-| `catalog-refresh.yml` | Sundays 04:30 UTC | `card` / `card_set` in step with upstream TCGdex |
+| `catalog-refresh.yml` | Sundays 04:30 UTC | `card` / `card_set` in step with upstream TCGdex; then the scanner's dHash and image-vector rows for any card missing them (`scan:topup`, red if a card with art is still missing one) |
 | `price-refresh.yml` | every 15 min, plus 02:10 and 21:10 UTC | polls TCGCSV's `last-updated.txt` and ingests on change; nightly Cardmarket ingest, all-users value snapshot, set-progress reconcile |
 | `price-backfill.yml` | manual only | replays TCGCSV daily archives into `price_observation` for a past range |
 | `price-rollup.yml` | 3rd of the month, 04:20 UTC (armed 2026-08-30) | tiered retention: rolls old months into weekly/monthly OHLC `price_bucket` rows, verifies them against the source, then retires and later DROPS the daily partition |
@@ -1606,11 +1621,56 @@ TCGCSV stamp: it runs on the first tick after a new stamp (and on the first tick
 feature first deploys, when no successful run exists),
 costs one query per tick once it has succeeded, and a failed run is retried on the
 next tick. A catalog refresh resets those columns to what TCGdex says, so the next
-stamp re-derives them. To run it now or read what it would do, dispatch
+stamp re-derives them, except a set's hand-matched group (`KNOWN_SET_GROUPS` in
+`apps/sync/src/prices/linkMatch.ts`): the import writes that group itself, so those
+sets are never group-less between a refresh and the next link pass. To run it now or read what it would do, dispatch
 `price-refresh.yml` with job `link-tcgcsv`, or locally
 `pnpm --filter deckpal-sync prices link-tcgcsv --dry-run`; a newly linked card's
 price arrives with the next price ingest. See
 `decisions/2026/2026-10-01-tcgplayer-ids-tcgdex-lacks-are-now-derived-from-tcgcsv-so-those-cards-can-be-pri.md`.
+
+**TCGplayer links TCGdex gets wrong are corrected by a verified override table.**
+`packages/db/src/priceLinkOverrides.ts` (`@deckpal/db/priceLinkOverrides`; applied by
+`apps/sync/src/catalog/priceLinkOverrides.ts`) lists printings (TCGdex card id + variant kind) whose
+TCGdex id is wrong or missing, each with the TCGplayer group, product and printing checked against
+TCGplayer's own record of the product. Both writers honour it: the catalog import writes the
+override instead of TCGdex's value, and the link pass writes it first on every run (over whatever is
+there, clearing a stored `tcgplayer_url`) and never hands its product to another card. An entry
+pins the card's set, number and name; if TCGdex re-keys or renames the card the entry is refused and
+logged, never forced. An override whose product TCGplayer lists outside the set's group is priced by
+the ingest from that group, by product id. The image tier's self-source identity check
+(`apps/api/src/images/selfSource.ts`) honours an entry too, for that entry's product only: it looks
+the product up in the entry's group, and the entry's verified identity stands in for a collector
+number the record lists wrong; the product's name must still name the card, and every other card
+keeps the full name-and-number check. No new secret, variable or migration. A dry run of
+`prices link-tcgcsv` reports `overridesApplied` / `overridesRefused`, and the catalog refresh's job
+summary counts the overrides and lists any refused. See
+`decisions/2026/2026-11-27-wrong-or-missing-tcgplayer-links-are-corrected-by-a-verified-per-printing-overri.md`.
+
+**Play! Pokémon (Prize Pack) stamped printings come from the same link step.** On
+a full run (no `--sets`), after the link pass, `apps/sync/src/prices/prizePack.ts`
+reads TCGplayer group 22880 ("Prize Pack Series Cards") and adds each stamped
+printing TCGdex does not list as a `source='tcgcsv'` variant of the card it
+reprints, matched on collector number, printed set size and name. Stamped kinds
+are tier `special`, so they appear under a card's other printings, never as a
+check mark on its tile. The walk then prices group 22880 by product id across
+every set (`writeProductGroupPrices`). Same `products-tcgcsv` run, same retry
+rules, no new secret, variable or migration. To run it now, dispatch
+`price-refresh.yml` with job `prize-pack`; to read what it would add, run
+`pnpm --filter deckpal-sync prices prize-pack --dry-run` against a database.
+
+**Sets TCGdex has not published yet are held in `apps/sync/src/catalog/supplements.ts`.**
+Today that is McDonald's Collection 2026 (TCGplayer group 24938). Each card there
+names the card it reprints, and its rules text, types, regulation mark and reprint
+fingerprint are copied from that card; its printing and TCGplayer product come from
+the vendored list. `import:catalog` runs it after every import, so the weekly
+`catalog-refresh.yml` and a fresh database both get it; dispatch `price-refresh.yml`
+with job `catalog-supplement` to run it now, or
+`pnpm --filter deckpal-sync catalog:supplement --dry-run` to see what it would write.
+It only inserts rows that do not exist. When TCGdex publishes the set under the same
+name, the import's rename step re-keys these rows in place and the supplement reports
+`superseded` and writes nothing; delete the entry from `SUPPLEMENT_SETS` then. No new
+secret, variable or migration.
 
 **Verifying it is alive:** `GET /api/health` → `syncs` reports the last
 successful run per job, straight from `sync_run`. That block is what diagnosed

@@ -9,6 +9,8 @@
 // the previous Scan.tsx, which solved the identical "video pixels → CSS
 // pixels under cover" problem for a single fixed rect.
 
+import { RETICLE_MARGIN_FRAC } from '../engine/frame'
+
 /**
  * The largest whole-pixel square that fits in a `slotW` x `slotH` box — the
  * camera view's own size (`CameraStage`).
@@ -29,6 +31,79 @@
 export function squareSide(slotW: number, slotH: number): number {
   if (!(slotW > 0) || !(slotH > 0)) return 0
   return Math.floor(Math.min(slotW, slotH))
+}
+
+/** The capture bar under the camera (Capture, engine status, voice, help). */
+export const SCAN_TOOLBAR_PX = 44
+/** The scan screen's "Scan" title row; folded away when the square needs it. */
+export const SCAN_TITLE_PX = 46
+/**
+ * The review list's sticky header (count chip, sort) plus the rows' own top
+ * padding, measured 2026-12-05 (scanReviewList.mts `chipHeight` 48 + 4).
+ */
+export const SCAN_LIST_HEADER_PX = 52
+/**
+ * One list row as it usually lands: thumb, name, set line AND its printing
+ * control ("pick a printing"). Measured 148 px at 390 and 428 wide
+ * (scanReviewList.mts `rowHeights`, 2026-12-05); an open row is 111.
+ */
+export const SCAN_LIST_ROW_PX = 148
+/** The gap between two rows (VerifyFeed `gap-[10px]`). */
+export const SCAN_LIST_ROW_GAP_PX = 10
+/**
+ * The least of the review list that stays on screen under the camera: its
+ * header and TWO whole rows (owner ruling 2026-12-05, WI-3 follow-up: "always
+ * at least 2 full list rows"; one row at 428x781 was 199 px of list).
+ */
+export const SCAN_LIST_FLOOR_PX = SCAN_LIST_HEADER_PX + 2 * SCAN_LIST_ROW_PX + SCAN_LIST_ROW_GAP_PX
+
+/**
+ * THE CAMERA FILLS THE PHONE'S WIDTH (owner ruling 2026-12-05: "I want the …
+ * square viewport to be scaled up … to fill the sides").
+ *
+ * The camera slot's height for a scan column of `colW`×`colH` (the stage under
+ * the app header), or null where the column is not portrait (desktop and
+ * landscape keep the flex split and `squareSide`'s min(w, h) square).
+ *
+ * In portrait the slot is as tall as the column is wide, so `squareSide` makes
+ * the box exactly the column's width: no side bars, the square uncropped, the
+ * engine and reticle untouched. If the list floor would not fit under that,
+ * the slot gives the list its floor and the square narrows (bars come back).
+ *
+ * THIS IS THE ONE PLACE TO CAP THE CAMERA. A cap ("at most N px", "at most X%
+ * of the column") is a change to this function only.
+ */
+export function cameraSlotHeight(colW: number, colH: number, listFloor = SCAN_LIST_FLOOR_PX, toolbar = SCAN_TOOLBAR_PX): number | null {
+  if (!(colW > 0) || !(colH > 0) || colW >= colH) return null
+  return Math.max(0, Math.floor(Math.min(colW, colH - toolbar - listFloor)))
+}
+
+/** The share of the canonical square's height the reticle spans (engine/frame.ts: 1 - 2 x 0.06). */
+export const RETICLE_SPAN_FRAC = 1 - 2 * RETICLE_MARGIN_FRAC
+/** Clear space kept above and below the reticle when the picture is cropped, so its stroke is never on the edge. */
+export const RETICLE_CLEAR_PX = 4
+
+/**
+ * THE CAMERA BOX IN ITS SLOT: crop before bars (2026-12-05, WI-3 follow-up).
+ *
+ * Where the slot is at least as tall as it is wide, the box is the square
+ * (`squareSide`), as before. Where the list's two-row floor has made the slot
+ * shorter than the column is wide, the box stays FULL WIDTH and the picture is
+ * cropped top and bottom by `object-fit: cover` — the canonical square's top
+ * and bottom bands, which are the reticle's empty margins — for as long as
+ * the whole reticle stays on screen. Past that the box narrows to the widest
+ * whose crop still shows the whole reticle (side bars come back, smaller than
+ * a square's would be). Nothing the engine does changes: the overlay maps
+ * through `canonicalSquareMap`, which is right for any box shape.
+ *
+ * `crop` false (desktop, landscape): the square, exactly as before.
+ */
+export function cameraBox(slotW: number, slotH: number, crop: boolean): { width: number; height: number } {
+  const side = squareSide(slotW, slotH)
+  if (!crop || !side || slotW <= slotH) return { width: side, height: side }
+  const h = Math.floor(slotH)
+  const width = Math.max(h, Math.min(Math.floor(slotW), Math.floor((h - 2 * RETICLE_CLEAR_PX) / RETICLE_SPAN_FRAC)))
+  return { width, height: h }
 }
 
 export interface CoverMap {

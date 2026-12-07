@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { api, type SpeciesGridRow } from '../lib/api'
 import { Content, Spinner, ErrorState, ProgressBar, useDismiss } from '../components/ui'
+import { Icon } from '../components/Icon'
+import { CHIP_STRIP_BLEED } from '../components/FilterControls'
+import { useScrollEdge } from '../lib/useScrollEdge'
 import { SpriteTile } from '../components/SpriteTile'
 import { SpeciesName } from '../components/SpeciesName'
 import { fmtNumber, typeColor } from '../lib/format'
@@ -11,10 +14,11 @@ import { useSignedIn } from '../lib/session'
 import { SignInPrompt } from '../components/SignInPrompt'
 import { useLateEntrance } from '../lib/lateEntrance'
 import { usePageMeta } from '../lib/seo'
+import { DEX_GENS, rememberDexSearch, type DexOwn, type DexSearch } from './dexSearch'
 
-type Own = 'all' | 'captured' | 'uncaptured'
+type Own = DexOwn
 
-const GENS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] // 0 = All
+const GENS = DEX_GENS // 0 = All
 
 // Regional Pokédex name per generation (index = gen; 0 = National).
 const REGION = ['National', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'] as const
@@ -178,7 +182,8 @@ function OwnFilterMenu({ value, onChange }: { value: Own; onChange: (o: Own) => 
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-20 mt-[6px] w-[168px] overflow-hidden rounded-lg border border-border-default bg-surface-primary py-[4px] shadow-lg"
+          // Opens out of its button (motion tokens) instead of blinking in.
+          className="absolute right-0 z-20 mt-[6px] w-[168px] overflow-hidden rounded-lg border border-border-default bg-surface-primary py-[4px] shadow-lg origin-top-right transition-[opacity,scale] duration-(--duration-fast) ease-enter starting:scale-95 starting:opacity-0 motion-reduce:starting:scale-100"
         >
           {(['all', 'captured', 'uncaptured'] as const).map((o) => (
             <button
@@ -209,10 +214,46 @@ function OwnFilterMenu({ value, onChange }: { value: Own; onChange: (o: Own) => 
 }
 
 export function PokedexIndex() {
-  const [gen, setGen] = useState(0)
-  const [own, setOwn] = useState<Own>('all')
-  const [q, setQ] = useState('')
+  // Generation, ownership and search are URL state (dexSearch.ts): component
+  // state was lost the moment you opened a species, so Back landed on "All"
+  // with the search box empty. Every change REPLACES the history entry — a
+  // filter is a view of this page, not a place to go Back to.
+  const search = useSearch({ from: '/pokedex' })
+  const navigate = useNavigate({ from: '/pokedex' })
+  // Merged into the search AS IT IS when the navigation runs, not as it was
+  // when this render captured it: the box's debounced write lands up to 300ms
+  // late, and from a stale copy it would undo a generation tapped meanwhile.
+  const patch = (p: Partial<DexSearch>) =>
+    navigate({ search: ((prev: DexSearch) => ({ ...prev, ...p })) as never, replace: true, resetScroll: false })
+  // For the species page's back pill, which is a link and not history.back().
+  useEffect(() => rememberDexSearch(search), [search.gen, search.own, search.q])
   const signedOut = useSignedIn() === false
+  const gen = search.gen
+  const setGen = (g: number) => patch({ gen: g })
+  // The ownership filter means nothing without an account (its menu is not
+  // even rendered), so a signed-out visitor following ?own=captured sees All.
+  const own: Own = signedOut ? 'all' : search.own
+  const setOwn = (o: Own) => patch({ own: o })
+  // The box keeps its own state so typing is instant and still drives the
+  // query directly; the URL follows on a pause. `pushed` is what this page
+  // last wrote, so the echo of its own navigation never overwrites letters
+  // typed since — only a URL change from elsewhere (Back, a link) re-syncs.
+  const [q, setQ] = useState(search.q)
+  const pushed = useRef(search.q)
+  useEffect(() => {
+    if (search.q === pushed.current) return
+    pushed.current = search.q
+    setQ(search.q)
+  }, [search.q])
+  useEffect(() => {
+    if (q === pushed.current) return
+    const t = setTimeout(() => {
+      pushed.current = q
+      patch({ q })
+    }, 300)
+    return () => clearTimeout(t)
+  }, [q])
+  const genEdge = useScrollEdge({ axis: 'x' })
 
   // `pageSize: '1025'` is today's National Dex size, not a promise every
   // future dex fits in one request — `api.dexAll` follows
@@ -232,8 +273,8 @@ export function PokedexIndex() {
   })
   const enter = useLateEntrance(isLoading && !data)
 
-  // Generation, search and filter are component state, not the URL, so there
-  // is one /pokedex page to describe whatever is selected. Nothing here comes
+  // Generation, search and filter are search params, which the canonical URL
+  // leaves out, so there is one /pokedex page to describe whatever is selected. Nothing here comes
   // from the response; a failed load keeps the title and is not indexed.
   usePageMeta({
     title: 'Pokédex: Pokémon TCG cards by species',
@@ -312,13 +353,20 @@ export function PokedexIndex() {
 
       {/* filters */}
       <div className="mt-[20px] flex flex-col gap-[12px]">
-        <div className="scroll-x flex gap-[8px]">
+        {/* All + Gen 1–9 is wider than a phone; the edge fade says the row
+            scrolls instead of cutting "Gen 5" in half at the gutter. */}
+        {/* The pills stay 32px; each carries a `before:` box 6px taller each
+            way, for a 44px thumb target. The row pads by the same 6px (and
+            gives it back with `-my-1.5`) because a scroll-x row clips whatever
+            overflows it — hit area included. */}
+        <div ref={genEdge} className={`scroll-x scroll-edge-x -my-1.5 flex gap-[8px] py-1.5 ${CHIP_STRIP_BLEED}`}>
           {GENS.map((g) => (
             <button
               key={g}
+              aria-pressed={gen === g}
               onClick={() => setGen(g)}
               className={[
-                'h-[32px] shrink-0 rounded-full px-[14px] text-[14px] font-semibold',
+                "relative h-[32px] shrink-0 rounded-full px-[14px] text-[14px] font-semibold before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']",
                 gen === g ? 'bg-action-primary text-action-primary-text' : 'bg-surface-tertiary text-text-body hover:bg-action-default-hover',
               ].join(' ')}
             >
@@ -327,12 +375,22 @@ export function PokedexIndex() {
           ))}
         </div>
         <div className="flex items-center gap-[12px]">
-          <label className="relative flex items-center" style={{ flex: 1, maxWidth: 320 }}>
+          {/* Full width on a phone (it stopped 40px short of the grid's edge),
+              320px beside the filter from sm. 16px text below sm: iOS zooms
+              the whole page into any field set smaller than that. The icon is
+              the one every other search field in the catalog carries. */}
+          <label className="relative flex min-w-0 flex-1 items-center sm:max-w-[320px]">
+            <span className="pointer-events-none absolute left-[12px] text-icon-default">
+              <Icon name="search" size={16} />
+            </span>
             <input
+              type="search"
+              enterKeyHint="search"
+              aria-label="Search species"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search species…"
-              className="h-[38px] w-full rounded-lg border border-border-default bg-surface-primary px-[14px] text-[14px] text-text-primary placeholder:text-text-muted"
+              className="h-[38px] w-full rounded-lg border border-border-default bg-surface-primary pl-[36px] pr-[14px] text-[16px] text-text-primary placeholder:text-text-muted sm:text-[14px]"
             />
           </label>
           {!signedOut && <OwnFilterMenu value={own} onChange={setOwn} />}

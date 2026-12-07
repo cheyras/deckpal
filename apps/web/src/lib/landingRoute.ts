@@ -20,6 +20,7 @@ const CHROMELESS_PATHS = new Set([
   '/signed-out', // post-sign-out confirmation
   '/privacy', // what DeckPal collects and who receives it — linked from the landing footer and sign-up, so it must read signed-out
   '/connect', // how to connect an AI app — linked from the landing, read before anyone has an account
+  '/features', // how DeckPal works in full — the detail behind the landing's short story, read before anyone has an account
   '/skill', // the agent playbooks — linked from /connect, read before anyone has an account
   '/authorize', // OAuth "Connect" consent screen — must render signed-out, see Authorize.tsx
   '/design', // design-system editor — no app chrome; owner-only in prod (gated in main.tsx via /me.designEditor)
@@ -69,6 +70,9 @@ export function isPublicPathname(pathname: string): boolean {
   return isChromelessPathname(pathname) || isCatalogPathname(pathname)
 }
 
+/** Pages that are part of signing in or out, and so are never a destination after it. */
+const NO_RETURN_PATHS = new Set(['/auth', '/auth/reset', '/signed-out'])
+
 /**
  * The one place `?next=` is turned into something safe to navigate to.
  *
@@ -102,7 +106,11 @@ export function isPublicPathname(pathname: string): boolean {
  * run under Node's test runner, which has no `window`, without reaching for a
  * DOM shim just for this one function.
  */
-export function safeNextPath(value: unknown, origin: string = window.location.origin): string | null {
+export function safeNextPath(
+  value: unknown,
+  origin: string = window.location.origin,
+  baseUrl: string = import.meta.env?.BASE_URL ?? '/',
+): string | null {
   if (typeof value !== 'string' || value === '') return null
   if (/[\s\u0000-\u001f\u007f\\]/.test(value)) return null
   if (!value.startsWith('/') || value.startsWith('//')) return null
@@ -113,6 +121,15 @@ export function safeNextPath(value: unknown, origin: string = window.location.or
     return null
   }
   if (url.origin !== origin) return null
+  // Same-origin is not the whole test: a sign-in surface is same-origin and is
+  // still nowhere to send someone who has just signed in. `/signed-out` clears
+  // any session it finds (by design, see SignedOut.tsx), so
+  // `/auth?next=/signed-out` signed a visitor in and straight back out; `/auth`
+  // put the form back up as if nothing had happened. Checked on the RESOLVED
+  // pathname, so `/lists/../signed-out` is caught as well. `baseUrl` is a
+  // parameter for the same reason `origin` is: Node's test runner has no
+  // `import.meta.env`.
+  if (NO_RETURN_PATHS.has(stripBase(url.pathname, baseUrl))) return null
   return `${url.pathname}${url.search}${url.hash}`
 }
 

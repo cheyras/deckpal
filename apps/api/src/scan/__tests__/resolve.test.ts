@@ -22,6 +22,7 @@ import {
   MIN_NAME_PROBE,
   nameTier,
   narrowByName,
+  narrowByNameFamily,
   normalizeCardName,
   parseNumber,
   planNameProbe,
@@ -303,13 +304,15 @@ test('rung 1: a badge with a wrong number falls through rather than answering em
 
 // ── The energy sets, where the number is the entire signal ─────────────────
 
-test('an energy card resolves on badge + number with no denominator anywhere', async () => {
+test('an energy card keys on badge + number with no denominator, but a bare number alone never names it', async () => {
   // SVE prints code + number, no denominator, no regulation mark and no name.
   // All three print cycles are called "Grass Energy", so if the number is wrong
-  // nothing else can catch it — and if it is right, this is exact.
+  // nothing else can catch it. Since 2026-12-05 (WI-7b) the bare number is
+  // believed only when the picture agrees; with no picture and no hash it is
+  // the read card first, asked.
   const r = await run({ setCode: 'SVE', number: '017' });
   assert.equal(r.resolvedBy, 'badge+number');
-  assert.equal(r.confident, true);
+  assert.equal(r.confident, false);
   assert.deepEqual(ids(r.matches), ['sve-017']);
 });
 
@@ -595,7 +598,10 @@ test('rung 5b: a suffix-only read is a prefix of everything, and is refused', as
 test('rung 5b never overrules a printed key', async () => {
   // The name is read on every one of these and the ladder answers from the key
   // anyway, because 5b sits BELOW every rung that has a number to join on.
-  assert.equal((await run({ setCode: 'SVI', number: '196', name: 'Ultra Ball' })).resolvedBy, 'badge+number');
+  // (A bare number with SVI's badge is not rung 1 since WI-7b: SVI prints a
+  // denominator, so the number keys with the name instead.)
+  assert.equal((await run({ setCode: 'SVI', number: '196', name: 'Ultra Ball' })).resolvedBy, 'name+number');
+  assert.equal((await run({ setCode: 'SVI', number: '196', denominator: '198', name: 'Ultra Ball' })).resolvedBy, 'badge+number');
   assert.equal((await run({ number: '196', denominator: '198', name: 'Ultra Ball' })).resolvedBy, 'number+denominator');
   // Rung 5: 182 is Iron Valiant ex and an Ultra Ball, and the name separates
   // them — which a name-family lookup could not have done, since it never sees
@@ -792,4 +798,40 @@ test('a match carries an identity and never a printing', async () => {
 
 test('the answer is capped at the same ceiling POST /scan uses', () => {
   assert.equal(MAX_MATCHES, 25);
+});
+
+// ── Owner session 2026-11-26: names OCR reads with the rule-box suffix glued on or dropped ──
+
+const fam = (cardId: string, name: string): CatalogCard => ({
+  cardId,
+  name,
+  number: cardId.split('-')[1]!,
+  numberNumeric: Number.parseInt(cardId.split('-')[1]!, 10),
+  setId: cardId.split('-')[0]!,
+  setName: '',
+  seriesId: 'sv',
+  rarity: null,
+});
+
+test('a suffix read glued to the name ("Latiasex") still reaches the name, at tier 1', () => {
+  assert.equal(nameTier('Latiasex', 'Latias ex'), 1);
+  assert.equal(nameTier('Latiasex', 'Latias'), 1);
+  assert.equal(nameTier('MewtwoGX', 'Mewtwo-GX'), 1);
+  // Not a licence to strip any two letters: a name only reaches itself or its suffixed kin.
+  assert.equal(nameTier('Latiasex', 'Latios'), null);
+});
+
+test('the name-family rung keeps the suffixed cards of an unsuffixed read (Oricorio -> Oricorio ex)', () => {
+  const cands = [fam('sm2-55', 'Oricorio'), fam('sm7-30', 'Oricorio'), fam('me02-018', 'Oricorio ex')];
+  assert.deepEqual(narrowByName(cands, 'Oricorio').map((c) => c.cardId), ['sm2-55', 'sm7-30'], 'the strict rung, unchanged');
+  assert.deepEqual(
+    narrowByNameFamily(cands, 'Oricorio').map((c) => c.cardId),
+    ['sm2-55', 'sm7-30', 'me02-018'],
+    'OCR drops the stylised ex far more often than it invents one',
+  );
+  assert.deepEqual(
+    narrowByNameFamily(cands, 'Oricorio ex').map((c) => c.cardId),
+    ['me02-018'],
+    'an ex that WAS read is evidence, not widened',
+  );
 });

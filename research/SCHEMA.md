@@ -561,6 +561,11 @@ ALTER TABLE card_variant
 --   (Normal <-> Holofoil only); 80 = a lone finish-descriptor product ("Cosmos Holo").
 --   'name_match' / 70 = a name unique on both sides, across different numbering schemes only.
 --   Stamped / event products and ambiguous matches stay 'none'. Nothing reads the confidence yet.
+-- UPDATE 2026-11-27: printings TCGdex links wrongly (or not at all) where the right product was
+--   checked by hand are listed in packages/db/src/priceLinkOverrides.ts (applied by
+--   apps/sync/src/catalog/priceLinkOverrides.ts). The import and the
+--   link pass both write them as 'variant' / 100, over TCGdex's value, and the link pass clears
+--   tcgplayer_url when it does. Each entry pins the card's set, number and name.
 CHECK ((id_source = 'none') = (tcgplayer_product_id IS NULL AND cardmarket_product_id IS NULL));
 ```
 
@@ -978,6 +983,8 @@ CREATE TABLE card (
   playable_fingerprint CHAR(64),        -- SHA-256 reprint-equivalence hash. PRIOR-ART §3 item 4.
                                         -- NULL until full gameplay data is present — never
                                         -- fingerprint a brief list response.
+                                        -- Rules text is hashed with Energy symbols spelled
+                                        -- out ({R} = Fire; @deckpal/db/energyText, 2026-11-17).
   identical_print_group CHAR(64),        -- migration 076: safe ordinary-print group, populated
                                          -- from playable_fingerprint; NULL for promo-set cards.
                                          -- Stamped variants stay distinct at card_variant level

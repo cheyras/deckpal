@@ -144,6 +144,56 @@ back with a Retry that works, a form failure stays inline with the typed input
 intact, and the counters stay disabled offline while a deck edit explains that
 it is offline. Failure-state screenshots are written for both widths.
 
+## Scanner review list
+
+`tests/browser/scanReviewList.mts` (suite `scan-review-list-proof`) mounts the
+real review list, action bar, Deck-E launcher and toaster inside /scan's
+document (fixed header, `min-h-screen` shell, the scanner's fixed screen) over
+the owner's 2026-11-27 batch, at 428×926 and 390×844 with touch. It replays the
+session's wrong-row tap (row 3 put back where it was, a finger at y=322), and
+checks that each row's remove sits in its own control line, that a second tap
+on a row still sliding into place removes nothing while a settled one does,
+that Undo restores the row in place, that no swipe moves the document behind
+the screen, that the bin does not follow a new scan under a finger, that the
+launcher covers neither the primary button nor the last row, the count chip's
+copy, and that window focus does not re-fire the reachability probe. It also
+checks that a row's printing select shows nothing as chosen until the reader
+picks, and that choosing the primary printing (typed into the focused select,
+so `change` fires only on a real change) clears "pick a printing". It checks
+that at 1280×800 too, with the launcher against the last row.
+`SCAN_LIST_BEFORE=1` measures without asserting, for a before/after.
+
+## Scanner layout
+
+`tests/browser/scanLayout.mts` (suite `scan-layout-proof`) mounts the real
+/scan route under a memory router (`scanLayoutFixture.tsx`, no account, every
+API call a 401) with Chromium's fake camera at 390×844, 428×926, 428×781 and
+390×664 (the last two are real Safari heights) and 1280×800. On the phones it
+asserts the camera square spans the screen (no side bars), at least one full
+list row fits under it, and the longest status lines are not clipped. On
+desktop it asserts the old flex split. The engine's model assets do not load
+under this server; only the layout is measured
+(decision 2026-12-05 "Scanner camera fills the phone's width").
+
+## Scanner picker search
+
+`tests/browser/scanPickerSearch.mts` (suite `scan-picker-search-proof`) mounts
+the real Verify list, rows, picker and Add bar (`scanPickerSearchFixture.tsx`)
+in AppShell's document over six named cards and the three energies 2026-12-05
+could not name, at 390×844, 428×926 and 428×781 with touch, and 1280×800. The
+fixture server answers `/api/search` (a slow `gr`, a `grass…`, a 500 for `zzz`)
+and 401s everything else. It opens the last row's picker and checks: nothing is
+asked before two characters; the read is a chip under the box; typing fast
+sends one request per pause and aborts the abandoned one, whose late answer
+never renders; the read set's printings lead; no result shows a percentage;
+nothing overflows sideways; picking a result names the row and asks for its
+printing exactly as a suggestion's pick does; clearing the box brings the
+suggestions back without a request; a failed search leaves them. The keyboard
+is modelled two ways, since iOS cannot be run here: overlaid (the box must sit
+above a 336/346 px keyboard after focus and after results arrive) and shrinking
+the page (the viewport set 336/346 px shorter just after the tap; the box must
+land below the header and above the Add bar).
+
 ## Battles tab: in-person games, archetypes, reviews, digests
 
 `tests/browser/battlesV2.mjs` mounts the deck page's real `BattlesTab`

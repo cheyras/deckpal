@@ -3,6 +3,7 @@
 
 import type { BattleResult } from '../../lib/api'
 import { Icon } from '../../components/Icon'
+import { Button } from '../../components/ui'
 
 export function VersionChip({ version, current = false }: { version: number; current?: boolean }) {
   return (
@@ -68,5 +69,19 @@ export function RecordSpans({ wins, losses, ties }: { wins: number; losses: numb
         </>
       )}
     </>
+  )
+}
+
+/**
+ * A tab's list failed to load. These tabs used to print the bare transport
+ * error ("HTTP 500") in red and stop, with no way to try again short of
+ * reloading the page.
+ */
+export function TabLoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-col items-center gap-[10px] rounded-xl border border-dashed border-border-default px-[20px] py-[30px] text-center text-[14px] text-text-muted">
+      Couldn’t load {what} right now.
+      <Button variant="secondary" size="sm" onClick={onRetry}>Retry</Button>
+    </div>
   )
 }

@@ -48,11 +48,27 @@ new `kind` outside the migration-006 CHECK list needs an additive migration.
 - Cache path: `<CACHE_ROOT>/images/<lang>/<serie>/<set>/<localId>.<low|high>.webp`  →  served: `GET /deckpal/images/<lang>/<serie>/<set>/<localId>/<low|high>.webp`
 - image_asset kind: `card` · cache_key: `card:<setId>-<localId>:<low|high>`
 - Format: webp; tiers: **low** (grid + scanner dHash) + **high** (detail).
-- Sourcing: primary the catalog CDN (Pokémon: `assets.tcgdex.net/<lang>/<serie>/<set>/<localId>/<q>.webp`). **Fallback ladder revised 2026-08-26 — read `research/CARD-ART-SOURCES.md` before sourcing a gap; it is the approved list, and anything absent from it is ruled out.** TCGplayer images are the documented rejection (their terms forbid automated collection outside the API and bar redistribution to end users; new API access is not granted). The approved fallback is **pokemontcg.io** (`images.pokemontcg.io/<setId>/<number>_hires.png`, 600×825 or better — an exact match for the `high` tier; free, public, unauthenticated), which needs a per-set id + numbering crosswalk (e.g. `cel25cc-CC001` → `cel25c/1_A`) and does not carry every set. A public MediaWiki archive (Bulbagarden) remains a possible tertiary but its crosswalk is **unresolved** — free-text search returns confidently wrong printings — so do not use it without solving that first. Enumerate from the `card` table (NOT the source manifest — it omits sets). Warmers: `apps/images/src/warmer.ts` (manifest walk), `warmGaps.ts` (CDN gap probe, disk tier), `cloudWarm.ts` (**the cloud object tier**) — all write via a choke point. The upstream allow-list in `packages/storage/src/upstream.ts` is the enforcement: a host that is not on it cannot be fetched from, whatever a warmer asks for.
+- Sourcing: primary the catalog CDN (Pokémon: `assets.tcgdex.net/<lang>/<serie>/<set>/<localId>/<q>.webp`). **Fallback ladder revised 2026-08-26 — read `research/CARD-ART-SOURCES.md` before sourcing a gap; it is the approved list, and anything absent from it is ruled out.** Card art also has a self-sourced last rung inside the image tier (`apps/api/src/images/selfSource.ts`), governed by owner-only notes — do not change it, or write about its source, without the owner. The approved fallback is **pokemontcg.io** (`images.pokemontcg.io/<setId>/<number>_hires.png`, 600×825 or better — an exact match for the `high` tier; free, public, unauthenticated), which needs a per-set id + numbering crosswalk (e.g. `cel25cc-CC001` → `cel25c/1_A`) and does not carry every set. A public MediaWiki archive (Bulbagarden) remains a possible tertiary but its crosswalk is **unresolved** — free-text search returns confidently wrong printings — so do not use it without solving that first. Enumerate from the `card` table (NOT the source manifest — it omits sets). Warmers: `apps/images/src/warmer.ts` (manifest walk), `warmGaps.ts` (CDN gap probe, disk tier), `cloudWarm.ts` (**the cloud object tier**) — all write via a choke point. The upstream allow-list in `packages/storage/src/upstream.ts` is the enforcement: a host that is not on it cannot be fetched from, whatever a warmer asks for.
 - Optimization: two tiers; LRU cap + evictor on `high` (`apps/images/src/evict.ts`).
 - Verify: `curl` served URL → HTTP 200, real bytes (not the ~1 KB placeholder); count `find … -size +2k`; `manifest:check` exits 0.
 - Game-specific: no.
 - Added: (original build) · notes: feeds the scanner — after warming, `scan:index` + restart `deckpal-api`. 2026-08-07: 1,970 files here had no manifest row; backfilled, and the ad-hoc scripts that caused it were folded into the tracked warmers.
+- **2026-09-03 — `mee`/`sve` energy-subset gap.** Both sets had **zero** `image_asset`
+  rows (never warmed by anything, ever) — invisible to the §8-era residue sweep
+  because that sweep started from existing rows needing replacement, not from
+  "never had a row at all." Filled `sve-001..016` (of 24) from pokemontcg.io;
+  `sve-017..024` and all of `mee` (8 cards) are a genuine gap under current policy
+  — see `research/CARD-ART-SOURCES.md` §9 for the full trace, including a Bulbagarden
+  Archives crosswalk that IS solved for basic-energy cards specifically but is not
+  adopted (the owner's 2026-08-31 decision against commissioning Bulbagarden stands
+  until revisited). **New crosswalk shape:** a single TCGdex set id can bundle
+  several print-cycles of the same 8 basic-energy types (`sve` = three cycles of
+  001-008), and an approved fallback can cover some cycles and not others — check
+  coverage per print-cycle, not just per set. **New validation trap:**
+  `images.pokemontcg.io` can return **HTTP 404 with a full, valid, decodable image
+  body** for a missing number (a generic filler, byte-identical across different
+  missing numbers) — always gate on the HTTP status code before trusting magic
+  bytes/dimensions.
 
 ### set-logo — status: active
 - Purpose / renders: the set wordmark on set pages, set headers, and (as the series icon) the series index.
@@ -61,16 +77,43 @@ new `kind` outside the migration-006 CHECK list needs an additive migration.
 - image_asset kind: `set-logo` · cache_key: `set:<setId>:logo`
 - Format: webp; single.
 - Sourcing: the catalog source's set-level logo URL (Pokémon: `card_set` base URLs from TCGdex); enumerate from `card_set`. **Fallback** when `card_set.logo_url` is NULL: the approved crosswalk in `packages/storage/src/setImageFallback.ts` (`setImageFallbackUrl(setId, 'logo')` — 15 approved pairs sourced from pokemontcg.io `.png` files and Bulbagarden) — `apps/images/src/setWarmer.ts` consults it; the catalog column always takes precedence. See `apps/images/src/setWarmer.ts`.
+- **No official logo anywhere → a template logo, never a blank** (owner, 2026-11-27: "let's make that
+  our go to for those"). Promo pools, energy sets, subsets, trainer kits, McDonald's collections and
+  one-off packs have no logo of their own; DeckPal draws one with `tools/set-logo-templates/`
+  (four PhotoCraft templates: promo-stack, energy-row, subset-tag, product-plate; its README has the
+  add-a-set steps). The render ships as `apps/web/public/set-logos/<setId>.webp`, registered in
+  `TEMPLATE_SET_LOGOS` (`apps/web/src/lib/releasedSetAssets.ts`) — a bundled file, NOT an image-tier
+  object, so no `image_asset` row and no warmer. A generic stand-in is a gap too: the shared PROMO
+  star, the generic "Pokémon Trading Card Game" wordmark or a parent set's bare wordmark get a
+  template. But a set whose REAL logo exists somewhere approved is a sourcing job, not a template
+  job (`me06` Delta Reign is the live example), and the official logo always wins: the template
+  outranks only the placeholder `logoUrl` listed in its `replaces`.
 - Optimization: single small asset; graceful client fallback to a text card on 404 (no broken image).
-- Verify: `curl /deckpal/images/sets/<setId>/logo.webp` → 200; series index renders the base-set logo.
-- Game-specific: no (most TCGs have set/expansion logos).
-- Known residue (2026-08-29): 38 logo pairs stay blank — **20 Trainer Kit logos** (`tk-*`/`tk-ex-*` sets
-  share one byte-identical generic wordmark; owner decision 2026-08-29, reads as a bug across sets) and
-  **12 McDonald's Collection logos** (the `mcd*` logo files are the byte-identical corporate Golden
-  Arches, not a set logo; DECISIONS.md 2026-08-10 trademark ruling), plus 6 more (`mee`, `mep`, `xya`,
-  `exu`, `ex5.5`, `miscp`) with no approved source. These render `deriveSetTag`; do **not** "complete" the
-  crosswalk — see `packages/storage/src/setImageFallback.ts` for the exclusion rulings. The series index
-  falls back to the rep set's **symbol** tile (`/api/series.repHasLogo`).
+- Client: the series row and set header ask for the logo only when the API's `logoUrl` is non-null, and
+  the API reports the catalog column **else the crosswalk URL** (`setChromeUrl`,
+  `apps/api/src/images/setChrome.ts`). Reporting the bare `card_set.logo_url` — NULL for exactly the sets
+  the crosswalk fills — is how 15 approved logos (Temporal Forces, the Trainer/Galarian Galleries, …) went
+  unseen until 2026-11-27 while the tier served them. Do not "fix" that by attempting the logo for every
+  set the way `SetSymbolTile` does: the logo slot is not a fixed box, so a failed attempt swaps in the
+  name late and reflows the set header on a phone (caught by CI's Deck-E scroll test). The gate also
+  passes for a set with a bundled logo (`bundledSetLogo`), and the call site hands `SetLogo` the
+  `logoUrl` so it can rank a template above a placeholder (`templateSetLogo`).
+- Verify: `curl /deckpal/images/sets/<setId>/logo.webp` → 302 to real bytes, **and** the rendered series
+  page shows an `<img>` in that set's row (a tier that serves an asset the UI never asks for is still a
+  gap); series index renders the base-set logo. For a template logo: the row's `<img>` src is
+  `/set-logos/<setId>.webp`, `pnpm --filter deckpal-web test:insights` passes (table, CSVs and shipped
+  files agree) and `pnpm --filter deckpal-web build` passes (it fails if a named file is missing).
+- Game-specific: no (most TCGs have set/expansion logos). The template system is Pokémon-shaped today
+  (series wordmarks, the Black Star mark); another TCG's promo pools would need their own template.
+- Known residue (2026-08-29, **closed 2026-11-27**): 38 logo pairs stayed blank — **20 Trainer Kit
+  logos** (`tk-*`/`tk-ex-*` sets share one byte-identical generic wordmark; owner decision 2026-08-29,
+  reads as a bug across sets), **12 McDonald's Collection logos** (the `mcd*` logo files are the
+  byte-identical corporate Golden Arches, not a set logo; DECISIONS.md 2026-08-10 trademark ruling),
+  plus 6 more (`mee`, `mep`, `xya`, `exu`, `ex5.5`, `miscp`) with no approved source. All of them now
+  have template logos (the kits each carry their own Pokémon; McDonald's is plain type, never their
+  mark). Still do **not** "complete" the crosswalk with those files — see
+  `packages/storage/src/setImageFallback.ts` for the exclusion rulings, which still stand for the tier.
+  The series index still falls back to the rep set's **symbol** tile (`/api/series.repHasLogo`).
 
 
 - **Residue, settled 2026-08-29 (second sourcing pass).** 50 of the 90 originally
@@ -85,6 +128,18 @@ new `kind` outside the migration-006 CHECK list needs an additive migration.
   `xya` logo, `exu` logo, `ex5.5` logo) — promo aggregates, energy subsets and
   variant groupings, all of which returned nothing across TCGdex in every
   language, Bulbagarden and Wikimedia Commons.
+- **2026-11-27 full audit (203 sets, live tier + rendered pages).** Logo residue: `me06` Delta Reign
+  (new set; TCGdex has no logo/symbol in any language yet, pokemontcg.io 404s — only Bulbagarden has
+  `File:ME6 Logo EN.png` + `File:SetSymbolDelta Reign.png`, put to the owner as a scoped question
+  because Bulbagarden files enter the crosswalk only per-file), plus the families above and `2026me`.
+  Symbol residue: `me06`, `2026me` (Bulbagarden `SetSymbolMcDonalds Collection 2026.png`, same
+  question), `30th-c`, `mfb`, `miscp`. Subset rows showed the parent's wordmark (that is what their
+  approved crosswalk file is). See
+  `decisions/2026/2026-11-27-set-chrome-reports-the-approved-crosswalk-15-approved-logos-were-hidden-by-a-cat.md`.
+- **2026-11-27 template logos.** 59 sets (11 promo pools, 2 energy sets, 11 subsets, 20 trainer kits,
+  13 McDonald's collections, `ex5.5`, `bog`) now draw template logos; logo residue is `me06` alone,
+  pending its owner decision. See
+  `decisions/2026/2026-11-27-template-set-logos-ship-and-become-the-standard-for-sets-without-an-official-log.md`.
 - **Two lessons for the next sweep of this slot.** (1) TCGdex does NOT 404 for a
   missing asset — the request HANGS, so probe with a short deadline and treat a
   timeout as absent, or a sweep stalls and returns nothing. (2) Bulbagarden names

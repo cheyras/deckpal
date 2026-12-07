@@ -47,3 +47,22 @@ test('a no-basic deck mulligans out to the 8-cap', () => {
   const res = drawOpeningHand(library(0), mulberry32(1));
   assert.equal(res.mulligans, 8);
 });
+
+test('a deck with no Basic Pokémon is never told it drew a keepable hand', async () => {
+  const { testHandNote } = await import('../testhand.js');
+  const none = drawOpeningHand(library(0), mulberry32(1));
+  assert.equal(none.keepable, false);
+  assert.match(testHandNote(none, 60, 0), /no Basic Pokémon/);
+  assert.doesNotMatch(testHandNote(none, 60, 0), /keepable hand|opponent may draw/);
+
+  const empty = drawOpeningHand([], mulberry32(1));
+  assert.equal(empty.keepable, false);
+  assert.match(testHandNote(empty, 0, 0), /no cards yet/);
+
+  const ok = drawOpeningHand(library(12), mulberry32(42));
+  assert.equal(ok.keepable, true);
+  assert.match(testHandNote({ mulligans: 0, keepable: true }, 60, 12), /^Keepable opening hand/);
+  assert.match(testHandNote({ mulligans: 2, keepable: true }, 60, 4), /Drew 2 mulligans before a keepable hand — your opponent may draw 2 extra cards\./);
+  // cap exhausted with Basics in the deck: still not a hand to keep
+  assert.match(testHandNote({ mulligans: 8, keepable: false }, 60, 1), /cannot be kept/);
+});

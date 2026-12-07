@@ -438,6 +438,10 @@ export interface ScanResolveFields {
 export interface ScanResolveMatch extends Omit<ScanMatch, 'distance' | 'confidence'> {
   distance: number | null
   confidence: number | null
+  /** The image vector's cosine for this card, when the deployment runs the
+   *  embedding matcher and the vector nominated it. ABSENT when the matcher is
+   *  off (the server leaves the key out), null when it never nominated the card. */
+  similarity?: number | null
 }
 
 /**
@@ -457,8 +461,9 @@ export interface ScanResolveMatch extends Omit<ScanMatch, 'distance' | 'confiden
  */
 export interface ScanCandidate extends ScanResolveMatch {
   /** 'read' — the resolve ladder put this card here, out of what OCR read off
-   *  the card. Absent — it came from the phash ranking. */
-  from?: 'read'
+   *  the card. 'search' — the reader found it in the picker's catalogue search
+   *  (scan/ui/pickerSearch.ts). Absent — it came from the phash ranking. */
+  from?: 'read' | 'search'
 }
 export interface ScanResolveResponse {
   matched: boolean
@@ -484,13 +489,27 @@ export interface ScanResolveResponse {
     | 'family-text'
     | 'vector'
     | 'corroborated'
+    | 'badge+picture'
+    | 'badge-set'
     | 'prior-only'
   /** The server's same-art guard turned a confident answer unconfident: the top
    *  match's picture is shared by another printing no printed key ruled out, and
    *  those printings follow it in `matches`. Absent otherwise. Recorded, never
    *  branched on — `confident: false` already sends the capture to the reader. */
   printingOpen?: true
+  /** IDENTIFIED, PRINTING OPEN (2026-12-05): the family the picture (and the
+   *  badge or name, where read) is sure of — a basic energy's type or a set of
+   *  same-picture printings — when no printed key said which printing. Only
+   *  with `printingOpen`; `matches` are its printings, in the order to offer
+   *  them. The capture lands NAMED ("Lightning Energy · which printing?"). */
+  open?: ScanOpenFamily
   matches: ScanResolveMatch[]
+}
+
+export interface ScanOpenFamily {
+  kind: 'energy-type' | 'same-art'
+  /** The row's title: "Lightning Energy", "Energy Retrieval". */
+  label: string
 }
 
 /**
@@ -694,6 +713,9 @@ export interface CardRow {
   // Optional per-card routing (present on list items, which span many sets).
   seriesSlug?: string | null
   setId?: string | null
+  /** The set's display name, for grids that span sets (search, species). A tile
+   *  only prints it when its grid asks (`GridView showSet`). */
+  setName?: string | null
   // The SPECIFIC printing this row is about, present on list items only.
   //
   // A list stores `list_item.card_variant_id`, so it has always known whether
@@ -1116,6 +1138,8 @@ export interface TestHand {
   mulliganChancePct: number
   hand: HandCard[]
   prizes: HandCard[]
+  /** false when the hand has no Basic Pokémon and cannot be kept (absent on an older API). */
+  keepable?: boolean
   note: string
 }
 export interface MissingCard {
@@ -2042,6 +2066,10 @@ export const api = {
       '/dev/scan-queue',
       signal,
     ),
+  /** Labelling suggestions for queued photos, keyed by photo id
+   *  (apps/api/src/dev/queueSuggestions.ts). A suggestion is never a label. */
+  scanQueueSuggestions: (signal?: AbortSignal) =>
+    get<{ suggestions: Record<string, import('../scan/labeler/types').QuadSuggestion> }>('/dev/scan-queue/suggestions', signal),
   /** Move a batch of captures written before 2026-09-28 out of the public
    *  bucket into the private one, and say how many are left. Driven by
    *  `scan/labeler/captureMigration.ts`; see the route for the guarantees. */

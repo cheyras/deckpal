@@ -8,7 +8,7 @@
 import { api } from '../../lib/api'
 import { PIPELINE_VERSION } from '../engine/frame'
 import { ocrEnabled, readOcrOverride } from '../ocr/flag'
-import { postEvent, recorderSuspended } from './eventPost'
+import { noteDroppedEvent, postEvent, recorderSuspended } from './eventPost'
 
 // ---------------------------------------------------------------------------
 // FEATURE FLAGS
@@ -57,6 +57,7 @@ async function blobToPngBase64(blob: Blob): Promise<string> {
   ctx.drawImage(bitmap, 0, 0)
   bitmap.close?.()
   const pngBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+  releaseCanvas(canvas)
   if (!pngBlob) throw new Error('this browser could not prepare the report image')
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
@@ -114,7 +115,22 @@ let lastLockEventAt = 0
 // — lives in ./eventPost so it can be unit-tested without dragging `lib/api`
 // (and its `import.meta.env` read) into a node process. Re-exported here so
 // callers still have one import for the recorder.
-export { MAX_CONSECUTIVE_FAILURES, postEvent, recorderSuspended, __setFlagPoster } from './eventPost'
+export { MAX_CONSECUTIVE_FAILURES, noteDroppedEvent, postEvent, recorderSuspended, __setFlagPoster } from './eventPost'
+
+/**
+ * Give a canvas's backing store back NOW. iOS Safari caps the memory every
+ * canvas on the page may hold together and frees a detached canvas only when
+ * the garbage collector gets round to it; past the cap, getContext returns null
+ * and toBlob yields nothing. The recorder makes a 640 px canvas for every lock
+ * event, capture and identity event, so a long session ran into that cap: on
+ * 2026-11-26 the owner's phone recorded the first 15 of ~80 captures and then
+ * nothing for 35 minutes, while every scan request kept succeeding. A canvas
+ * sized to zero holds no backing store.
+ */
+function releaseCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = 0
+  canvas.height = 0
+}
 
 async function downscaledPngBase64(source: CanvasImageSource, w: number, h: number, longSide: number): Promise<string | null> {
   if (!w || !h) return null
@@ -128,6 +144,7 @@ async function downscaledPngBase64(source: CanvasImageSource, w: number, h: numb
   if (!ctx) return null
   ctx.drawImage(source, 0, 0, cw, ch)
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+  releaseCanvas(canvas)
   if (!blob) return null
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
@@ -220,7 +237,7 @@ export async function recordCaptureEvent(input: CaptureEventInput): Promise<void
     const v = input.video
     if (!v || !v.videoWidth || !v.videoHeight) return
     const framePng = await downscaledPngBase64(v, v.videoWidth, v.videoHeight, EVENT_FRAME_LONG_SIDE)
-    if (!framePng) return
+    if (!framePng) return noteDroppedEvent()
     let rectifiedPng: string | null = null
     if (input.rectified) {
       try {
@@ -319,7 +336,7 @@ export async function recordIdentityEvent(input: {
     const bmp = await createImageBitmap(input.rectified)
     const png = await downscaledPngBase64(bmp, bmp.width, bmp.height, IDENTITY_EVENT_LONG_SIDE)
     bmp.close?.()
-    if (!png) return
+    if (!png) return noteDroppedEvent()
     await postEvent(png, {
       type: 'identity-event',
       epochMs: Date.now(),
@@ -340,7 +357,7 @@ export async function recordIdentityEvent(input: {
  *
  * This is the record that answers "what was it looking at when it decided to
  * fire", including for the locks that DON'T become captures because the
- * refractory set already holds the track.
+ * presentation episode is still watching the card they show.
  */
 export async function recordLockEvent(video: HTMLVideoElement | null, detail: Record<string, unknown>): Promise<void> {
   const now = Date.now()
@@ -351,7 +368,7 @@ export async function recordLockEvent(video: HTMLVideoElement | null, detail: Re
     const v = video
     if (!v || !v.videoWidth || !v.videoHeight) return
     const png = await downscaledPngBase64(v, v.videoWidth, v.videoHeight, EVENT_FRAME_LONG_SIDE)
-    if (!png) return
+    if (!png) return noteDroppedEvent()
     await postEvent(png, {
       type: 'lock-event',
       epochMs: now,
@@ -366,4 +383,147 @@ export async function recordLockEvent(video: HTMLVideoElement | null, detail: Re
   } catch {
     // As above.
   }
+}
+
+/// ── THE TICK TRACE (v2, 2026-11-27) ─────────────────────────────────────────
+//
+// The lock recorder above is throttled to one event per 2 s, and every question
+// about when the scanner takes a card again lives between two of those: what
+// the tracker did while one card was slid off a stack and the next one showed,
+// how far the look moved, whether a hand covered the card. This records the
+// policy's per-tick state, numbers only (no frame), and posts it every
+// TRACE_FLUSH_MS as one `tick-trace` record (the one record type the
+// scan-flags endpoint takes without an image).
+//
+// A row: `t` ms since the trace began; `L` the locked track or null; `k` the
+// live tracks as [id, centre x, centre y (canonical px), long side (frame
+// fraction x 1000), coasting 0/1]; `v` the verdict as letters (F fire, B card
+// back, T too far, W focus wait, Y busy); `st` the presentation machine's state
+// (I idle, W watching, B broken, ui/presentation.ts); `d` the look distance it
+// classed the tick by and `cls` the class (q quiet, s soft, h hard), with `sp`
+// 1 when `d` came from the spot look rather than a lock; `ep` the episode; `bk`
+// a break declared on this tick (d disturbed, r drift); `sd` the lock's
+// distance to the same track's previous lock look; `ho` has-object; `sh`
+// sharpness. Ticks with nothing in frame and nothing watched are skipped; `t`
+// says where.
+//
+// v2 dropped v1's `rn` (distance to the capture behind a refusal) and `rc`
+// (live regions): the refusal and the regions are gone. The record also carries
+// `events`, the policy events the rows cannot show (see recordTraceEvent):
+// `episode-fire`, `repeat-outcome` and (2026-12-05) `episode-miss`. They ride
+// inside the tick-trace record, not as records of their own, so the endpoint's
+// one image-less type covers them.
+
+export const TICK_TRACE_VERSION = 2
+const TRACE_FLUSH_MS = 10_000
+const TRACE_MAX_ROWS = 150
+let traceRows: Record<string, unknown>[] = []
+let traceEvents: Record<string, unknown>[] = []
+let traceStartedAt = 0
+let traceFirstRowAt = 0
+
+export interface TickTraceRow {
+  locked: number | null
+  tracks: Array<{ id: number; quad: ReadonlyArray<readonly number[]>; coasting?: boolean }>
+  frameSide: number
+  verdict: string
+  /** The presentation machine's state after this tick. */
+  state: 'idle' | 'watching' | 'broken'
+  d: number | null
+  cls: 'quiet' | 'soft' | 'hard' | null
+  fromSpot: boolean
+  episode: number | null
+  breakKind: 'disturbed' | 'drift' | null
+  steadyDistance: number | null
+  hasObj: number | null
+  sharpness: number | null
+}
+
+const r2 = (x: number | null | undefined) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 100) / 100)
+
+/** One detect tick of the auto-capture policy into the trace. Never throws. */
+export function recordTick(row: TickTraceRow): void {
+  try {
+    if (!row.tracks.length && row.locked === null && row.state === 'idle') return
+    const now = Date.now()
+    if (!traceStartedAt) traceStartedAt = now
+    if (!traceRows.length && !traceEvents.length) traceFirstRowAt = now
+    traceRows.push({
+      t: now - traceStartedAt,
+      L: row.locked,
+      k: row.tracks.map((tr) => {
+        const q = tr.quad
+        const cx = (q[0]![0]! + q[1]![0]! + q[2]![0]! + q[3]![0]!) / 4
+        const cy = (q[0]![1]! + q[1]![1]! + q[2]![1]! + q[3]![1]!) / 4
+        const d = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!)
+        const side = Math.max((d(q[0]!, q[1]!) + d(q[2]!, q[3]!)) / 2, (d(q[1]!, q[2]!) + d(q[3]!, q[0]!)) / 2)
+        return [tr.id, Math.round(cx), Math.round(cy), Math.round((1000 * side) / Math.max(1, row.frameSide)), tr.coasting ? 1 : 0]
+      }),
+      v: row.verdict,
+      st: row.state === 'idle' ? 'I' : row.state === 'watching' ? 'W' : 'B',
+      d: r2(row.d),
+      cls: row.cls ? row.cls[0] : null,
+      ...(row.fromSpot ? { sp: 1 } : {}),
+      ep: row.episode,
+      ...(row.breakKind ? { bk: row.breakKind === 'drift' ? 'r' : 'd' } : {}),
+      sd: r2(row.steadyDistance),
+      ho: r2(row.hasObj),
+      sh: row.sharpness === null ? null : Math.round(row.sharpness),
+    })
+    maybeFlush(now)
+  } catch {
+    // Instrumentation never breaks the scanner.
+  }
+}
+
+/**
+ * The policy events the rows cannot show, into the same trace (numbers and
+ * capture ids only):
+ *
+ *   episode-fire    a capture opened an episode: `{ep, kind, prevCaptureId,
+ *                   captureId, hardTicks, softTicks, brokenMs, vacantTicks}`
+ *                   (presentation.ts FireRecord).
+ *   repeat-outcome  what identity made of it: `{captureId, same, flagged,
+ *                   undone, scanAgain, action}` (repeat.ts). `undone` is the
+ *                   label that calibrates the rule — a flagged copy the reader
+ *                   undid was a false break.
+ *   episode-miss    a card the policy was free to take, locked ≥ 3 ticks, gone
+ *                   with no capture (missedFlip.ts, 2026-12-05): `{lockTicks,
+ *                   gates: {size, focus, busy, unsteady}, runMs,
+ *                   msSincePrevCapture, noticed}`. `{noticed: true, late: true}`
+ *                   is a notice that waited for the next card's lock.
+ */
+export function recordTraceEvent(type: 'episode-fire' | 'repeat-outcome' | 'episode-miss', detail: Record<string, unknown>): void {
+  try {
+    const now = Date.now()
+    if (!traceStartedAt) traceStartedAt = now
+    if (!traceRows.length && !traceEvents.length) traceFirstRowAt = now
+    traceEvents.push({ type, t: now - traceStartedAt, ...detail })
+    maybeFlush(now)
+  } catch {
+    // As above.
+  }
+}
+
+function maybeFlush(now: number): void {
+  if (traceRows.length >= TRACE_MAX_ROWS || now - traceFirstRowAt >= TRACE_FLUSH_MS) flushTickTrace()
+}
+
+/** Post what the trace holds now (also on leaving the page). */
+export function flushTickTrace(): void {
+  if (!traceRows.length && !traceEvents.length) return
+  const rows = traceRows
+  const events = traceEvents
+  traceRows = []
+  traceEvents = []
+  void postEvent('', {
+    type: 'tick-trace',
+    source: 'scan-tick-trace',
+    version: TICK_TRACE_VERSION,
+    epochMs: Date.now(),
+    traceStartedAt,
+    pipelineVersion: PIPELINE_VERSION,
+    rows,
+    events,
+  })
 }

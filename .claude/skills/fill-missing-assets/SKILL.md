@@ -34,6 +34,19 @@ bytes, reject tiny/placeholder bodies), WebP where sensible, polite rate limit, 
 idempotent. Crosswalk on multiple keys. If it feeds the scanner, `scan:index` + **restart the
 service**. **Never invent an asset** — leave genuine gaps and report them.
 
+**Set logos are the one exception, and it is a rule, not a judgement call** (owner, 2026-11-27). A set
+with **no official logo anywhere** — a promo pool, an energy set, a subset, a trainer kit, a McDonald's
+collection, a one-off pack — gets a **template logo**, never a blank: DeckPal's own declared design,
+not a fake of the real thing. Follow `tools/set-logo-templates/README.md` ("Adding a set"): add the
+set's row in `build/config.py`, run the build, register the shipped
+`apps/web/public/set-logos/<setId>.webp` in `TEMPLATE_SET_LOGOS`, commit the render. The same goes for
+a set that shows a generic stand-in (the shared PROMO star, the generic Pokémon TCG wordmark, a
+parent's bare wordmark): list that placeholder's `logoUrl` in `replaces`. Two things stay true:
+exhaust the approved sources first, because an official logo that exists must be sourced, not
+templated (`me06` Delta Reign); and the template is a bundled file, so none of the image-store
+choke-point steps below apply to it. Every other slot (card art, symbols, sprites) still leaves an
+honest gap.
+
 **Every byte you add to the image store must record where it came from.** Never
 `writeFile`/`curl -o`/`cp`/direct Storage upload outside the choke point.
 **Cloud:** use `packages/storage/src/put-asset.ts` (Supabase Storage + `image_asset` upsert).
@@ -55,11 +68,15 @@ Existing fillers to reuse rather than reinvent — both already write through th
   2026-08-31 for fetching from a source the owner rejected on legal grounds. The
   enforcement is the upstream allow-list in `packages/storage/src/upstream.ts` — a host
   that is not on it cannot be fetched from at all, so "just point the warmer at X" is not
-  a workaround. **TCGplayer images are the documented rejection**: their terms forbid
-  automated collection outside the API, bar redistributing
-  content to end users, and new API access is not being granted. See
-  `research/CARD-ART-SOURCES.md` for the full source evaluation, the approved candidate
-  (pokemontcg.io), and the documented residue of cards no approved source covers.
+  a workaround. See `research/CARD-ART-SOURCES.md` for the full source evaluation, the
+  approved candidate (pokemontcg.io), and the documented residue.
+- **Self-sourced is the last rung.** For CARD art no approved source has, the cloud image tier
+  itself falls back to a self-sourced image of the card's plainest linked printing, after an
+  identity check, and re-encodes it to the slot (`apps/api/src/images/selfSource.ts`). So a card
+  gap is filled by `warm:cloud`, not by a new warmer. Art found anywhere else goes in by hand with
+  `pnpm --filter deckpal-api art:self-source` (same encode, same choke point, recorded with where
+  it was found). TCGdex replaces any of it once it has the card (`art:upgrade`, weekly). Its
+  source and rules live in owner-only notes: do not document them in tracked files.
 
 If you need something they don't do, add a command in `apps/images/src/` — **not** a loose script
 in `scripts/`. Loose scripts are exactly how 1,970 files ended up in the cache with no record of

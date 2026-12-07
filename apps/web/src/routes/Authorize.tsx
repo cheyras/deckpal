@@ -18,6 +18,7 @@
  * the server recognised the exact callback (lib/oauthConsent.ts, SEC-07). The
  * person also chooses what the connection may do: read and change, or read.
  * ───────────────────────────────────────────────────────────────────────────── */
+import { usePageMeta } from '../lib/seo'
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { supabase, isCloudMode } from '../lib/supabase'
@@ -80,6 +81,9 @@ function ClientIdentity({ view }: { view: ConsentView }) {
 }
 
 export function Authorize() {
+  // A consent screen titled as the marketing home page is one less cue about
+  // what is being approved; never indexed, as it only means something mid-handshake.
+  usePageMeta({ title: 'Connect an app', noindex: true })
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as AuthorizeSearch
 

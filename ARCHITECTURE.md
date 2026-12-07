@@ -77,8 +77,11 @@ Supabase Auth        Vercel Serverless       Supabase Storage
 catalog and price data from Postgres, not from upstream. Some requests do leave
 the Vercel + Supabase perimeter, for example the cloud image tier's lazy fill of
 an image the bucket does not hold yet (section 7), Deck-E's model calls through
-the Vercel AI Gateway, Stripe for the pay-what-you-want tier, and the bug
-reporter's GitHub issue.
+the Vercel AI Gateway (Anthropic models go to Anthropic's API directly when
+`ANTHROPIC_API_KEY` is set, and back to the Gateway when that account is out of
+credit — `apps/api/src/decke/aiRoute.ts`, with metering identical on both
+roads), Stripe for the pay-what-you-want tier, and the bug reporter's GitHub
+issue.
 
 ## 4. Repo and deployment shape
 
@@ -388,7 +391,10 @@ card-art/sets/<setId>/symbol.webp
 `packages/storage/src/paths.ts` is the authoritative path code for both tiers
 (`apps/images/src/layout.ts` re-exports it). The `/<localId>/<low|high>.webp`
 shape belongs to the upstream asset URL and the public `/deckpal/images/…`
-request URL, not to the stored object.
+request URL, not to the stored object. `<localId>` in the request URL and the
+object key is the local id itself, except the Unown `!` and `?` (`exu`), which no
+segment can carry and which are spelled `exclamation` and `question`
+(`cardImageSegment`); the cache key and the TCGdex URL keep the catalog's local id.
 
 **Provenance choke point:** All writes go through a `putAsset()` wrapper
 (`packages/storage/src/put-asset.ts`) that uploads to Supabase Storage via the
@@ -411,7 +417,8 @@ on the cloud side rather than self-reported.
 
 **CDN:** the API still emits the same relative paths self-host uses
 (`/deckpal/images/en/<serie>/<set>/<localId>/<low|high>.webp`, built by
-`cardImages()` in `apps/api/src/db.ts` and `setAssetUrl()` in
+`cardImages()` in `apps/api/src/db.ts` via `cardImageAddress()` in
+`packages/storage/src/paths.ts`, and `setAssetUrl()` in
 `apps/web/src/components/ui.tsx`), and `vercel.json` still rewrites that prefix
 to `/api/images?p=…`, a serverless function (`apps/api/src/images/handler.ts`)
 that lazily fills the bucket on demand: a MISS reads the `image_asset` row,
@@ -524,6 +531,15 @@ the compiled JSON. The container exists only to copy files out of: it is never
 started, and it is removed on exit. The TCGdex API server must never be run --
 it loads all 18 languages into memory per worker (measured 6.4x JSON-to-object
 expansion) and would OOM most environments.
+
+The same job keeps the scanner's image indexes in step with the catalogue
+(2026-11-25). `pnpm --filter deckpal-api scan:topup` lists the cards missing a
+dHash or a current-stamp vector and downloads their art, the two indexers fill
+only those rows (the vectors from the int8 query model,
+`tools/embed-catalog --query-model-topup`), and `scan:topup --check` fails the
+run if a card with art is still missing one. Before this, both indexers were run
+by hand and a new set stayed invisible to the scanner's image matcher until
+someone remembered.
 
 ### Prices -- daily, and the UI must say so
 
@@ -1196,10 +1212,11 @@ and the collection counters stay disabled offline.
 **Search engines see each public page as its own page (2026-10-04).** Every
 route is the same `index.html`, so this takes three pieces.
 - **Prerendered documents.** For crawlers that do not run JavaScript, the build
-  writes `landing.html` and `connect.html` (`vite-plugins/landing-prerender.ts`).
-  Each is that shell with the page's words in `#root` plus its own title,
-  description and canonical. The root `middleware.ts` (Vercel Routing
-  Middleware) rewrites `/` and `/connect` to them. A vercel.json rewrite cannot do
+  writes `landing.html`, `connect.html` and `features.html`
+  (`vite-plugins/landing-prerender.ts`). Each is that shell with the page's words
+  in `#root` plus its own title, description and canonical; the landing's also
+  preloads the hero video slot's poster, its phone LCP. The root `middleware.ts`
+  (Vercel Routing Middleware) rewrites `/`, `/connect` and `/features` to them. A vercel.json rewrite cannot do
   this for `/`, because Vercel serves the real `index.html` before applying rewrites. React
   replaces the words on first commit like any other page.
 - **Runtime metadata.** For Google, which renders JavaScript, `lib/seo.ts`'s
@@ -1695,6 +1712,7 @@ apps/api/src/decke/
                         Deep Opus 5.5 (Deep Think, consent-gated)
   deepThink.ts          Deep Think eligibility, offer/grant tokens, the two Opus routes and the balance floor (§15d)
   consult.ts            Quick asks Sonnet 5.5 one question with a brief it writes (§15d)
+  closeGameConsult.ts   on Quick + a battle pathway, a genuinely close game's digest asks for that consult (§15d)
   adapters/aisdk.ts     ToolDefinition -> the AI SDK's tool(), plus the approval policy (§15c, §15e)
   noOp.ts               "would this write change anything?" -- no dialog if not (§15e)
   focus.ts              every real tool on every step; only a spent meter cap can hide one (§15f)
@@ -1834,7 +1852,11 @@ read before admission because they size the hold:
   the answered approval into that finished result on the next leg
   (`settleApprovedCalls`), which both pairs the call with a result and carries
   the grant; a grant from another turn, user or conversation, a tampered one or
-  an expired one does not verify.
+  an expired one does not verify. `settleApprovedCalls` settles every approved
+  call this way, held writes as well as `deep_think` (an SDK failure becomes an
+  output-error), and the browser never compacts a settled call out of a long
+  turn, so each approved `tool_use` keeps exactly one `tool_result` and the
+  server still sees the write.
 
 Both routes outrank the browser's route echo (`turnDecision`): every Deep leg is
 a continuation, and the echo can never carry Deep itself. Only those routes add
@@ -1877,6 +1899,25 @@ removed on Standard and Deep by `toolsForTier`, decided once per request from th
 routed tier so the tool list (and Anthropic's cached tools prefix) never changes
 between steps; a consult that then says nothing is still an empty answer, since
 `SERVER_SET` in `api/chat.mjs` excludes it.
+
+**A close game asks for that consult where Haiku reads last (2026-11-17, narrowed
+2026-11-25).** The pathway line alone measured 0 of 2 consults on a close loss, so
+the request is also appended to the `battle_digest` result. The data flows one way:
+the shared tool (`packages/agent-tools`, `digestEcho`) puts the facts in its
+`structured` echo — `closeGame`, `endReason`, `ownerKnown`, `finalPrizes`,
+`lateLeadChange` (the lead changed hands after both sides had 3 Prizes) and the
+replay's `reviewDepth` — and leaves its text unchanged; MCP's `toCallToolResult`
+never sends `structured`, so an MCP client sees none of it. Deck-E's adapter
+(`adapters/aisdk.ts`) passes the echo to `closeGameConsultNote`
+(`closeGameConsult.ts`), which appends one model-only, conditional line ("if you
+are about to write this game's review and you hold `consult`…") when the request
+gets the note — `api/chat.mjs` passes `consultOffered` from
+`closeGameConsultOffered(tierOffersConsult(tier), pathways)`, so Quick AND a
+`battle_log`/`battle_review` route — and the game is genuinely close: not a
+concession, owner known, and a final gap of at most 2 with someone at 3, or a late
+lead change. The digest's own broad `closeGame` (the "Close game" badge) is
+unchanged. The line is conditional because recent tool outputs are replayed to
+later turns that may not hold `consult` (`toolReplay.ts`).
 
 The selected conversational tier plans, analyses and drafts guides in Deck-E's
 normal streamed tool loop rather than delegating to a nested sub-agent.

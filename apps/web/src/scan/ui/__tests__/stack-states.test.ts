@@ -34,7 +34,12 @@ import { describe, it } from 'node:test'
 
 import type { ScanMatch, ScanResponse } from '../../../lib/api'
 import { IncomingStack } from '../IncomingStack'
-import { initialIdentity, reduceIdentity, type IdentityState } from '../identity'
+import { initialIdentity, reduceIdentityWith, type IdentityState } from '../identity'
+
+// These orderings are today's machine, HOLD_HASH_CLAIM off, pinned so they keep
+// meaning it whichever way the flag ships; the held path is
+// hold-hash-claim.test.ts.
+const reduceIdentity = reduceIdentityWith({ holdHashClaim: false })
 import { TIE_MARGIN } from '../tieGate'
 import type { StackItem } from '../types'
 

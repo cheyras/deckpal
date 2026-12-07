@@ -121,8 +121,10 @@
 // API client (and, behind it, a Supabase client) into a pure reducer to borrow
 // one three-line judgement is the wrong way round. The judgement moved here
 // instead, and that file calls it.
-import type { ScanCandidate, ScanMatch, ScanResolveMatch, ScanResponse, ScanResolveResponse } from '../../lib/api'
+import type { ScanCandidate, ScanMatch, ScanResolveMatch, ScanResponse, ScanResolveResponse, ScanOpenFamily } from '../../lib/api'
 import type { OcrRead } from '../ocr/pipeline'
+import type { StripVote } from '../ocr/stripVote'
+import { PRINTED_SET_ID } from '../ocr/codes'
 import { gateScanResponse } from './tieGate'
 import type { EmbedEvidence } from './vectorEvidence'
 
@@ -145,7 +147,14 @@ import type { EmbedEvidence } from './vectorEvidence'
  * and a capture takes it once. That is the 2026-09-07 ruling as a type: there is
  * no state in this enum that means "provisionally needs you".
  */
-export type IdentityPhase = 'pending' | 'confident' | 'needs-you' | 'discarded'
+/**
+ * `open` (2026-12-05): IDENTIFIED, PRINTING OPEN. The server named the card's
+ * family — a basic energy's type, or a set of same-picture printings — and no
+ * printed key said which printing. Terminal like `confident` and `needs-you`:
+ * only the reader leaves it (pick, retake). The row lands NAMED ("Lightning
+ * Energy · which printing?"), never as "Needs your input".
+ */
+export type IdentityPhase = 'pending' | 'confident' | 'open' | 'needs-you' | 'discarded'
 
 /** Which signal named the card. Surfaced because a row identified from the
  *  PRINTED number has no phash distance and must not pretend to (below). */
@@ -174,6 +183,15 @@ export interface Identity {
   images: { low: string; high: string }
   distance: number | null
   confidence: number | null
+  /**
+   * The image vector's cosine for this card, when the LADDER named it and the
+   * vector had nominated it. Null for a hash-named card and wherever the vector
+   * was silent. Since 2026-11-27 this, not the hash's bit-similarity, is what a
+   * ladder-named row's match meter shows: the hash did not name that card, and
+   * on a real camera capture it sits 10-13 bits from the right one, which read
+   * "Match 81% · dist 12" on almost every row of the owner's session.
+   */
+  similarity: number | null
 }
 
 export interface IdentityState {
@@ -292,6 +310,52 @@ export interface IdentityState {
    * found out this backend has no `/scan/embed`.
    */
   embed: { outcome: EmbedEvidence['outcome']; ms: number | null } | null
+  /**
+   * THE HASH'S CLAIM, HELD (`HOLD_HASH_CLAIM`, 2026-12-05). Set only when the
+   * flag is on and the tie-gated hash named a card while the resolve leg was
+   * still out: the capture stays `pending` and this is the name it would have
+   * flown with. Kept after settlement, for the record (`hashClaim`): which card
+   * the hash said, whatever the capture became.
+   */
+  heldClaim: Identity | null
+  /**
+   * THE FAMILY, when the resolve leg named one with the printing open
+   * (`ScanResolveResponse.open`). Set from the resolve event; it decides the
+   * `open` phase at settlement. Null otherwise.
+   */
+  open: ScanOpenFamily | null
+}
+
+/**
+ * HOLD THE HASH'S CLAIM UNTIL THE RESOLVE LEG HAS REPORTED. DEFAULT OFF.
+ *
+ * Off (today, 2026-09-07's "first confident wins"): a tie-gated hash claim
+ * settles the capture at once and it flies to the list under the hash's name.
+ * When the resolve leg (vector + OCR + `/scan/resolve`) confidently names a
+ * different card seconds later, `Scan.tsx`'s late correction
+ * (`narrowedIdentity` through `feed.resolveRow`) swaps the ROW in place — the
+ * wrong name is on screen until then (#416's synthetic Joltik named Raticate,
+ * the owner's Lillipup/Herdier report).
+ *
+ * On: the hash's claim is held (`heldClaim`) and the capture stays `pending`
+ * on the camera ("Scanned ✓ identifying…") until the resolve leg reports, and
+ * then it settles with THE NAME TODAY'S LATE CORRECTION WOULD HAVE LEFT ON THE
+ * ROW: the ladder's confident answer when it names a different card, otherwise
+ * the hash's. So the final identity is the same either way; only WHEN a name is
+ * first shown changes, and a wrong one never is. The one place the two settings
+ * end differently is the fuse: a held claim whose resolve leg never reports
+ * by `IDENTITY_BACKSTOP_MS` settles `needs-you` (asking, the hash's card first
+ * in the picker) instead of naming the hash's card unconfirmed.
+ *
+ * What it costs: the resolve leg's remaining latency on every hash-named
+ * capture. The numbers and the owner's call are in
+ * `decisions/2026/2026-12-05-scanner-hold-the-hash-claim-until-the-resolve-leg-reports.md`.
+ */
+export const HOLD_HASH_CLAIM: boolean = false
+
+export interface ReduceOptions {
+  /** Defaults to `HOLD_HASH_CLAIM`. Tests and the bench pass it explicitly. */
+  holdHashClaim?: boolean
 }
 // NO `engaged` FIELD, AND THAT IS THE 2026-09-06 REVERSAL SHOWING THROUGH.
 //
@@ -408,6 +472,31 @@ export function resolvedIdentity(resolved: ScanResolveResponse | null): ScanReso
  * the unconfident `vector`. All of them narrowed the world with something other
  * than a Hamming distance, which is what earns the top of the list.
  */
+/** The family a resolve answer names with its printing open, or null. */
+export function openFamilyOf(resolved: ScanResolveResponse | null): ScanOpenFamily | null {
+  if (!resolved || resolved.confident || !resolved.matched || !resolved.printingOpen || !resolved.open) return null
+  if (resolved.matches.length === 0) return null
+  return resolved.open
+}
+
+/** The catalogue set id of a read badge ('MEE', 'MEEEN' -> 'mee'), or null. */
+export function readSetIdOf(setCode: string | null | undefined): string | null {
+  if (!setCode) return null
+  const code = setCode.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  return PRINTED_SET_ID.get(code) ?? PRINTED_SET_ID.get(code.replace(/(EN|FR|DE|IT|ES|PT)$/, '')) ?? null
+}
+
+/**
+ * THE PICKER'S ORDER, READ SET FIRST (2026-12-05). Stable: within the read
+ * set and outside it, candidates keep the order they came in (the server's
+ * `orderOpenChoices`, or the read group then the hash's). A row that read
+ * `MEE` sees MEE's printings above SVE's (F16).
+ */
+export function orderCandidates<T extends { setId: string }>(candidates: readonly T[], readSetId: string | null): T[] {
+  if (!readSetId) return [...candidates]
+  return [...candidates.filter((c) => c.setId === readSetId), ...candidates.filter((c) => c.setId !== readSetId)]
+}
+
 export function readCandidates(resolved: ScanResolveResponse | null): ScanCandidate[] {
   if (!resolved || resolved.confident) return []
   if (resolved.resolvedBy === 'prior-only') return []
@@ -447,6 +536,8 @@ export function initialIdentity(): IdentityState {
     lateAnswerDropped: false,
     resolveVerdict: null,
     embed: null,
+    heldClaim: null,
+    open: null,
   }
 }
 
@@ -466,6 +557,7 @@ export function identityFromMatch(m: ScanMatch): Identity {
     images: m.images,
     distance: m.distance,
     confidence: m.confidence,
+    similarity: null,
   }
 }
 
@@ -504,7 +596,36 @@ export function identityFromResolve(m: ScanResolveMatch): Identity {
     images: m.images,
     distance: m.distance,
     confidence: m.confidence,
+    similarity: m.similarity ?? null,
   }
+}
+
+/**
+ * THE ROW'S MATCH METER, by who named the card (2026-11-27).
+ *
+ * The meter used to be the hash's bit-similarity on every row, whoever named
+ * it. The hash was demoted on 2026-09-06 and now names a card alone only at
+ * distance <= 7 (`tieGate.PHASH_SOLO_MAX`); every other row is named by the
+ * ladder (the printed key, the picture, or the two together), and the hash's
+ * distance on it is a bystander's. On a real camera capture that bystander sits
+ * 10-13 bits from the right card (median 12 on the 2026-11-25/26 field
+ * captures), so the meter read 80-84 % on nearly every row and said nothing
+ * about the card. So:
+ *
+ *   named by the hash     its distance and bit-similarity, as before;
+ *   named by the ladder   the picture's cosine when the vector nominated the
+ *                         card (`similarity`), and otherwise no meter at all:
+ *                         the row says it was matched from the print.
+ *
+ * `distance: -1` is the row's existing "no hash opinion" encoding, so a
+ * ladder-named row never draws "· dist N".
+ */
+export function rowMeter(
+  match: Pick<Identity, 'distance' | 'confidence' | 'similarity'>,
+  by: IdentitySource | null,
+): { confidence: number; distance: number; similarity: number | null } {
+  if (by === 'printing') return { confidence: match.similarity ?? 0, distance: -1, similarity: match.similarity }
+  return { confidence: match.confidence ?? 0, distance: match.distance ?? -1, similarity: null }
 }
 
 /**
@@ -527,6 +648,12 @@ export function identityFromResolve(m: ScanResolveMatch): Identity {
  */
 function settleOrWait(s: IdentityState): IdentityState {
   if (!s.phashSettled || !s.resolveSettled) return s
+  // A HELD hash claim (`HOLD_HASH_CLAIM`) that the resolve leg did not
+  // overrule: the hash's name, exactly what today's row would keep.
+  if (s.heldClaim) return { ...s, phase: 'confident', match: s.heldClaim, by: 'phash' }
+  // The ladder named the family and left the printing open: a named row, not
+  // a question about what the card is.
+  if (s.open) return { ...s, phase: 'open' }
   return { ...s, phase: 'needs-you' }
 }
 
@@ -536,6 +663,21 @@ function settleOrWait(s: IdentityState): IdentityState {
  * so a caller can skip the re-render on `next === prev`).
  */
 export function reduceIdentity(s: IdentityState, e: IdentityEvent): IdentityState {
+  return reduce(s, e, HOLD_HASH_CLAIM)
+}
+
+/**
+ * The same machine with `HOLD_HASH_CLAIM` set explicitly — for the tests and
+ * the bench, which score both settings. A factory rather than a third
+ * parameter, because `events.reduce(reduceIdentity, …)` would pass the index
+ * there.
+ */
+export function reduceIdentityWith(opts: ReduceOptions): (s: IdentityState, e: IdentityEvent) => IdentityState {
+  const hold = opts.holdHashClaim ?? HOLD_HASH_CLAIM
+  return (s, e) => reduce(s, e, hold)
+}
+
+function reduce(s: IdentityState, e: IdentityEvent, hold: boolean): IdentityState {
   // TERMINAL. A confident thumbnail is already flying to the list and the list
   // owns it from there — including the narrowing's own late correction, which
   // goes through `narrowedIdentity` against the ROW, where it can see whether a
@@ -556,7 +698,7 @@ export function reduceIdentity(s: IdentityState, e: IdentityEvent): IdentityStat
   // Making it an EARLY RETURN rather than a condition inside each case is the
   // point: there is no branch left in this function that can promote a settled
   // capture, so the guarantee holds for events that do not exist yet.
-  if (s.phase === 'needs-you') {
+  if (s.phase === 'needs-you' || s.phase === 'open') {
     // The reader's two, and only theirs. They arrive from the ROW's picker
     // minutes later — `Scan.tsx`'s `recordRowOutcome` reduces the state the row
     // carried down — so they are not late answers from the race; they are a
@@ -594,6 +736,11 @@ export function reduceIdentity(s: IdentityState, e: IdentityEvent): IdentityStat
         phashSettled: true,
       }
       const top = gated?.matched ? gated.matches[0] : undefined
+      // HELD (`HOLD_HASH_CLAIM`): the resolve leg is still out, so the claim
+      // waits for it instead of naming the capture now. With the leg already
+      // in (it answered first and did not name the card), there is nothing
+      // left to wait for and the claim settles as it always has.
+      if (top && hold && !s.resolveSettled) return { ...next, heldClaim: identityFromMatch(top) }
       if (top) return { ...next, phase: 'confident', match: identityFromMatch(top), by: 'phash' }
       return settleOrWait(next)
     }
@@ -620,8 +767,13 @@ export function reduceIdentity(s: IdentityState, e: IdentityEvent): IdentityStat
             }
           : s.resolveVerdict,
         embed: e.embed ? { outcome: e.embed.outcome, ms: e.embed.ms } : s.embed,
+        open: openFamilyOf(e.resolved) ?? s.open,
       }
       const top = resolvedIdentity(e.resolved)
+      // A held hash claim the ladder AGREES with keeps the hash's identity and
+      // meter — `narrowedIdentity` leaves a row alone when the card ids match,
+      // so this is the row today's path ends on too.
+      if (top && s.heldClaim?.cardId === top.cardId) return { ...next, phase: 'confident', match: s.heldClaim, by: 'phash' }
       if (top) return { ...next, phase: 'confident', match: identityFromResolve(top), by: 'printing' }
       return settleOrWait(next)
     }
@@ -714,7 +866,7 @@ export function ocrHintLabel(read: OcrRead | null): string | null {
  * than the thumbnail's, by reducing the identity state the row carried down with
  * it. That is the whole reason a landed needs-input row keeps one.
  */
-export type IdentityOutcome = 'confident-phash' | 'confident-resolve' | 'needs-you' | 'picked' | 'retaken'
+export type IdentityOutcome = 'confident-phash' | 'confident-resolve' | 'open' | 'needs-you' | 'picked' | 'retaken'
 
 /**
  * Which of the five this state is, or null while it is still `pending` — a
@@ -724,6 +876,7 @@ export type IdentityOutcome = 'confident-phash' | 'confident-resolve' | 'needs-y
 export function identityOutcome(s: IdentityState): IdentityOutcome | null {
   if (s.phase === 'discarded') return 'retaken'
   if (s.phase === 'needs-you') return 'needs-you'
+  if (s.phase === 'open') return 'open'
   if (s.phase !== 'confident') return null
   // `by` is set on every transition into `confident`; the fallback is the
   // reader's, because a confident phase with no source recorded is a bug in the
@@ -771,6 +924,10 @@ export function identityRecord(s: IdentityState, msToResolve: number): Record<st
             setCode: s.read.setCode ?? null,
           }
         : null,
+      // THE STRIP VOTE (stripReread.ts): present only when the capture's own
+      // strip read no pair and later frames were read — how many, how many
+      // agreed, and whether the agreed pair went into `ocrRead` above.
+      stripVote: (s.read as (OcrRead & { stripVote?: StripVote }) | null)?.stripVote ?? null,
       // THE IMAGE RUNG'S TWO COLUMNS, riding the record exactly as `ocrMs`
       // does. `resolvedBy` already reports `vector` and `corroborated` when the
       // ladder answers on them — it is a passthrough of whatever the endpoint
@@ -808,6 +965,19 @@ export function identityRecord(s: IdentityState, msToResolve: number): Record<st
       // the two above, until a resolve answer has landed.
       printingOpen: s.resolveVerdict ? s.resolveVerdict.printingOpen === true : null,
       cardId: s.match?.cardId ?? null,
+      // IDENTIFIED, PRINTING OPEN (2026-12-05): the family named, how many
+      // printings were offered, and (once the reader picks) where the picked
+      // one stood in that list — how the next session measures the order.
+      open: s.open ? { kind: s.open.kind, label: s.open.label, choices: s.candidates.filter((c) => c.from === 'read').length } : null,
+      pickedAt:
+        s.open && s.by === 'reader' && s.match
+          ? s.candidates.filter((c) => c.from === 'read').findIndex((c) => c.cardId === s.match!.cardId)
+          : null,
+      // The card the hash claimed while `HOLD_HASH_CLAIM` held it, whatever the
+      // capture became (null when nothing was held, which is every capture with
+      // the flag off). `hashClaim` != `cardId` is a wrong name the hold kept off
+      // the screen.
+      hashClaim: s.heldClaim?.cardId ?? null,
       msToResolve: Math.round(msToResolve),
     },
   }

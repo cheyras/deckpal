@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
 import { api, type CardDetailResponse, type ValueRange, type Variant } from '../lib/api'
 import { catalogPath, errorMeta, usePageMeta, type PageMeta } from '../lib/seo'
-import { Content, Spinner, ErrorState, BackPill, SetSymbolTile, Tabs } from '../components/ui'
+import { errorState } from '../lib/siteMeta'
+import { Content, Spinner, ErrorState, BackPill, Tabs } from '../components/ui'
+import { SetSymbolTile } from '../components/SetSymbolTile'
 import { CardImage } from '../components/CardImage'
 import { Icon } from '../components/Icon'
 import { EnergyIcon } from '../components/EnergyIcon'
 import { RarityMark } from '../components/RarityMark'
-import { fmtPrice, fmtCalendarDate, fmtNumber, fmtRelative, fmtMoney } from '../lib/format'
+import { fmtPrice, fmtCalendarDate, fmtNumber, fmtPrintedTotal, fmtRelative, fmtMoney } from '../lib/format'
 import { useOnline } from '../lib/useOnline'
 import { useOwnedCounts } from '../lib/collectionWrites'
 import { useCurrentPathAsNext } from '../lib/landingRoute'
@@ -18,8 +20,9 @@ import { variantMeta, seriesColors } from '../lib/variantStyle'
 import { ValueChart } from '../components/ValueChart'
 import { rangeWindow } from '../lib/insightsCaption'
 import { bucketDayLabel, bucketRangeLabel, chartPoints, grainCaption } from '../lib/priceGrain'
-import { Sheet, useSheetClose } from '../components/ui/Sheet'
+import { Sheet, SheetBar } from '../components/ui/Sheet'
 import { useLateEntrance } from '../lib/lateEntrance'
+import { CARD_ASPECT_RATIO_CSS, CARD_RADIUS_CSS } from '../lib/cardGeometry'
 
 function QtyStepper({
   v,
@@ -93,6 +96,33 @@ function QtyStepper({
 const VARIANT_GRID =
   'grid grid-cols-[minmax(0,1fr)_auto] gap-x-[8px] gap:grid-cols-[minmax(0,1fr)_84px_108px] gap:gap-x-[12px] nav:gap-x-[16px]'
 
+// ── The tabbed panel ────────────────────────────────────────────────────────
+// Card | Price | TCG and the content they switch are ONE object: a panel whose
+// top edge is the tab strip. It used to be a strip floating over a column of
+// separate boxes — tabs, then a pair of low-contrast "Variant … Qty" labels
+// hanging in the gap, then each variant in its own card — which read as three
+// things that happened to be stacked (owner review, 2026-11-27).
+//
+// The pattern is the tabbed card (Material's tabs-in-a-card; Bootstrap's
+// `card-header-tabs`; GitHub's Write | Preview box): the strip is the panel's
+// header, its rule is the panel's own divider, and every tab's content lives
+// in the panel body. Inside it, lists are an inset grouped list (iOS): one
+// surface, rows parted by hairlines, the column header as the list's first row
+// rather than a caption above it.
+//
+// Every section of the body uses the same inset, so the header labels, the
+// rows and the dividers line up on one edge whichever tab is open.
+// 16px at every width: on desktop the detail column is only ~444px, and a
+// wider inset squeezed the variant column until "Found in Booster Packs"
+// wrapped — the old per-row cards had a 16px inset too.
+const PANEL_X = 'px-[16px]'
+// The hairline between rows and sections. divider-subtle is stone-700 — on the
+// panel's stone-800 it reads as a rule, not as a gap. Two utilities because
+// `divide-y` colours its children's borders from `divide-*`, never `border-*`;
+// without the pair a list's hairlines fall back to currentColor (white).
+const PANEL_RULE = 'border-divider-subtle'
+const PANEL_ROWS = 'divide-y divide-divider-subtle'
+
 function VariantRow({
   v,
   onAdjust,
@@ -108,8 +138,10 @@ function VariantRow({
   // (Astra review, PR #212).
   const next = useCurrentPathAsNext()
   return (
+    // A row of the panel's grouped list, not a card of its own: the panel
+    // supplies the surface and the hairline above it (see PANEL_X).
     <div
-      className="rounded-lg bg-surface-tertiary p-[16px]"
+      className={`${PANEL_X} py-[14px]`}
       data-owned={(v.quantity ?? 0) > 0 ? 'true' : 'false'}
       // The variant id is a database key, so it is unique on the page and is
       // not text anybody upstream can choose — which is the whole test a
@@ -143,7 +175,7 @@ function VariantRow({
                 href={v.buyUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-[8px] inline-flex h-[30px] w-fit shrink-0 items-center gap-[6px] whitespace-nowrap rounded-lg bg-surface-secondary px-[8px] text-[14px] font-bold text-text-primary hover:bg-action-default-hover"
+                className="mt-[8px] inline-flex h-[30px] w-fit shrink-0 items-center gap-[6px] whitespace-nowrap rounded-lg bg-surface-tertiary px-[8px] text-[14px] font-bold text-text-primary hover:bg-action-default-hover"
               >
                 <Icon name="external" size={14} className="shrink-0 text-action-brand" />
                 <span>TCGplayer</span>
@@ -152,15 +184,23 @@ function VariantRow({
           </div>
         </div>
 
-        {/* Market Price column — spans full width on mobile (row 2), col 2 on gap+ */}
-        <div className="col-[1/-1] row-[2] min-w-0 gap:col-[auto] gap:row-[auto] gap:text-right">
+        {/* Market Price column — spans full width on mobile (row 2), col 2 on gap+.
+            On mobile it is indented past the swatch (12px + the 8px gap), so
+            the price lines up under the variant's name and "Found in…" line
+            instead of under the swatch. In the 84px desktop column "as of 5
+            hours ago" broke over three lines; there the column header already
+            says what the time is, so it drops the "as of" and fits on one. */}
+        <div className="col-[1/-1] row-[2] min-w-0 pl-[20px] gap:col-[auto] gap:row-[auto] gap:pl-0 gap:text-right">
           {price && price.market != null ? (
             <div className="text-[16px] font-medium text-change-positive">{fmtPrice(price)}</div>
           ) : (
             <div className="text-[14px] text-text-muted">No price</div>
           )}
           {price?.pricedAt && (
-            <div className="text-[14px] leading-[14px] text-text-muted">as of {fmtRelative(price.pricedAt)}</div>
+            <div className="text-[12px] leading-[16px] text-text-muted gap:whitespace-nowrap">
+              <span className="gap:hidden">as of </span>
+              {fmtRelative(price.pricedAt)}
+            </div>
           )}
         </div>
 
@@ -285,7 +325,7 @@ function PriceTab({ cardId }: { cardId: string }) {
   )
 
   return (
-    <div className="mt-[16px]">
+    <div className={`${PANEL_X} pb-[16px] pt-[14px]`}>
       <div className="flex flex-wrap gap-[6px]">
         {PRICE_RANGES.map((r) => (
           <button
@@ -373,16 +413,18 @@ function TcgTab({ cardId }: { cardId: string }) {
   })
 
   if (isLoading) return <Spinner label="Checking formats…" />
-  if (error) return <ErrorState message={(error as Error).message} />
+  if (error) return <ErrorState message={(error as Error).message} className={PANEL_X} />
   if (!data) return null
 
+  // The formats are rows of the panel's grouped list, like the variants on the
+  // Card tab — not a stack of separate boxes inside it.
   return (
-    <div className="mt-[16px]">
-      <ul className="flex flex-col gap-[8px]">
+    <div>
+      <ul className={PANEL_ROWS}>
         {data.formats.map((f) => (
           <li
             key={f.format}
-            className="flex flex-wrap items-center justify-between gap-[8px] rounded-lg bg-surface-secondary px-[14px] py-[10px]"
+            className={`flex flex-wrap items-center justify-between gap-[8px] ${PANEL_X} py-[12px]`}
           >
             <span className="text-[15px] font-semibold text-text-primary">
               {FORMAT_LABEL[f.format] ?? f.format}
@@ -402,8 +444,10 @@ function TcgTab({ cardId }: { cardId: string }) {
           </li>
         ))}
       </ul>
-      <p className="mt-[12px] text-[14px] text-text-muted">
-        Format rules verified {data.checkedAt.slice(0, 10)}.
+      <p className={`border-t ${PANEL_RULE} ${PANEL_X} py-[12px] text-[14px] text-text-muted`}>
+        {/* The app's own date style ("Jul 27, 2026"), not the raw ISO
+            "2026-07-27" this line was the only place to show. */}
+        Format rules verified {fmtCalendarDate(data.checkedAt.slice(0, 10))}.
       </p>
     </div>
   )
@@ -479,6 +523,52 @@ export function CardDetail() {
   )
 }
 
+/**
+ * Below `nav` the art and the details stack. On a tablet (640–1067px) the
+ * stack spanned the whole sheet or page: the art sat centred at 396px while
+ * the name hugged the left edge, the copy-link button the right, and a variant
+ * row put its price 700px from its name. Capped and centred, the column reads
+ * as one piece, the way it does on a phone. From `nav` the two-column layout
+ * takes over unchanged.
+ */
+const STACKED_CAP = 'mx-auto w-full max-w-[600px] nav:mx-0 nav:max-w-none'
+
+/** The set's name, if any loaded view of that set is already in the cache. */
+function cachedSetName(qc: QueryClient, setId: string): string | undefined {
+  if (!setId) return undefined
+  for (const [, d] of qc.getQueriesData<{ set?: { name?: string } }>({ queryKey: ['set', setId] })) {
+    if (d?.set?.name) return d.set.name
+  }
+  return undefined
+}
+
+/**
+ * What the card body shows while its card is on the way: the art's own box,
+ * at the art's own size, with the spinner inside it.
+ *
+ * A bare spinner made the sheet open at about half height and then JUMP to
+ * full height when the card landed (and the standalone page reflow the same
+ * way). The art is the tallest thing in the body and its box is fixed by the
+ * card's proportions, so reserving it means the sheet opens at the size it is
+ * going to be. The detail column is left empty rather than faked.
+ */
+function CardDetailPlaceholder() {
+  return (
+    <div className={`flex flex-col gap-[32px] nav:flex-row ${STACKED_CAP}`} role="status" aria-label="Loading card…">
+      <div
+        className="relative mx-auto flex w-full max-w-[396px] shrink-0 items-center justify-center bg-surface-tertiary nav:mx-0"
+        style={{ aspectRatio: CARD_ASPECT_RATIO_CSS, borderRadius: CARD_RADIUS_CSS }}
+      >
+        <Spinner inline size={32} className="text-action-primary" />
+      </div>
+      {/* Below nav the column stacks under the art; this holds the title
+          block's height (name, set, number) so the sheet does not grow again
+          when they arrive. */}
+      <div className="min-h-[160px] min-w-0 flex-1 nav:min-h-0" />
+    </div>
+  )
+}
+
 // The card-detail body (hero art + variant table on a shared grid). Reused by both
 // the standalone route above and the bottom-sheet below. It is keyed solely by
 // `cardId`; the authoritative series-slug + set-id come from the card fetch, so any
@@ -504,7 +594,7 @@ function CardDetailBody({
   const [tab, setTab] = useState(deckSlot ? DECK_TAB.key : 'Card')
   const [showAdditional, setShowAdditional] = useState(false)
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['card', cardId],
     queryFn: ({ signal }) => api.card(cardId, signal),
   })
@@ -559,16 +649,22 @@ function CardDetailBody({
     if (data && variant) owned.set({ setId, card: { cardId, name: data.card.name }, variant }, newQty)
   }
 
+  // Until the card lands, name the set from any view of it already loaded (you
+  // usually came from it), so the back link does not read "Set" and then
+  // widen into the set's name a moment later.
+  const qc = useQueryClient()
+  const setLabel = data?.card.set.name ?? cachedSetName(qc, setId) ?? 'Set'
+
   return (
     <>
       {!inSheet && (
         <div className="mb-[16px]">
-          <BackPill to="/series/$series/$set" params={{ series: seriesSlug, set: setId }} label={data?.card.set.name ?? 'Set'} />
+          <BackPill to="/series/$series/$set" params={{ series: seriesSlug, set: setId }} label={setLabel} />
         </div>
       )}
 
-      {isLoading && <Spinner label="Loading card…" />}
-      {error && <ErrorState message={(error as Error).message} className={enter} />}
+      {isLoading && <CardDetailPlaceholder />}
+      {error && <ErrorState {...errorState(error, 'Card', () => void refetch())} className={enter} />}
 
       {data && (
         <div className={`relative ${enter}`}>
@@ -581,7 +677,7 @@ function CardDetailBody({
               opacity: 0.5,
             }}
           />
-          <div className="flex flex-col gap-[32px] nav:flex-row">
+          <div className={`flex flex-col gap-[32px] nav:flex-row ${STACKED_CAP}`}>
             {/* Hero image. On the two-column (desktop) layout it sticks to the
                 top while the detail column scrolls — `self-start` is required or
                 the flex row stretches the item and sticky has no slack to move
@@ -610,18 +706,24 @@ function CardDetailBody({
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-[16px]">
                 <h1 data-route-announcement={`${data.card.name} — ${data.card.set.name} ${fmtNumber(data.card.number)}`} className="text-[40px] font-bold leading-[44px] text-text-primary">{data.card.name}</h1>
+                {/* The disc stays 36px; the `before:` box gives it the 44px
+                    hit target a thumb needs, without moving the title. */}
                 <button
                   type="button"
                   onClick={copyCardLink}
                   aria-label={linkCopied ? 'Link copied' : 'Copy link to this card'}
                   aria-live="polite"
-                  className="flex h-[36px] w-[36px] items-center justify-center rounded-full bg-surface-tertiary text-icon-default hover:bg-action-default-hover"
+                  className="relative flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full bg-surface-tertiary text-icon-default before:absolute before:-inset-1 before:content-[''] hover:bg-action-default-hover"
                 >
                   <Icon name={linkCopied ? 'check' : 'link'} size={16} />
                 </button>
               </div>
               <div className="mt-[10px] flex items-center gap-[10px]">
-                <SetSymbolTile setId={data.card.set.setId} size={28} />
+                {/* The card's own print line: for a set that prints its code,
+                    the regulation box and the plate as THIS card prints them
+                    ([G] [SVI EN]) — the only place the app shows a card's
+                    regulation mark beside its set. */}
+                <SetSymbolTile setId={data.card.set.setId} size={28} regulationMark={data.card.regulationMark} />
                 <Link
                   to="/series/$series/$set"
                   params={{ series: seriesSlug, set: setId }}
@@ -633,23 +735,31 @@ function CardDetailBody({
               </div>
               <div className="mt-[6px] text-[14px] text-text-muted">
                 {fmtNumber(data.card.number)}
-                {data.card.printedTotal ? `/${data.card.printedTotal}` : ''}
+                {data.card.printedTotal ? `/${fmtPrintedTotal(data.card.number, data.card.printedTotal)}` : ''}
               </div>
 
-              {/* tabs */}
-              <Tabs items={tabs} value={tab} onChange={setTab} className="mt-[20px]" />
+              {/* The tabbed panel: the strip is the panel's header and each
+                  tab's content is its body (see PANEL_X). The surface and
+                  radius are the app's panel vocabulary — DeckBuilder's panels
+                  use the same three classes — so premium.css gives it the same
+                  relief as every other raised panel, and classic gets the
+                  border. The 6px header inset keeps the active tab's raised
+                  tile (premium) off the panel's rounded corners. */}
+              <div className="mt-[20px] rounded-xl border border-border-default bg-surface-secondary">
+                <Tabs fill items={tabs} value={tab} onChange={setTab} className="px-[6px] pt-[4px]" />
 
-              {tab === DECK_TAB.key && deckSlot}
-              {tab === 'Card' && (
-                <CardTab
-                  data={shown!}
-                  showAdditional={showAdditional}
-                  setShowAdditional={setShowAdditional}
-                  onAdjust={onAdjust}
-                />
-              )}
-              {tab === 'Price' && <PriceTab cardId={cardId} />}
-              {tab === 'TCG' && <TcgTab cardId={cardId} />}
+                {tab === DECK_TAB.key && <div className={`${PANEL_X} pb-[16px]`}>{deckSlot}</div>}
+                {tab === 'Card' && (
+                  <CardTab
+                    data={shown!}
+                    showAdditional={showAdditional}
+                    setShowAdditional={setShowAdditional}
+                    onAdjust={onAdjust}
+                  />
+                )}
+                {tab === 'Price' && <PriceTab cardId={cardId} />}
+                {tab === 'TCG' && <TcgTab cardId={cardId} />}
+              </div>
             </div>
           </div>
         </div>
@@ -687,43 +797,23 @@ export function CardSheet({
   contextSlot?: ReactNode
   ariaLabel?: string
 }) {
-  // Positioning, scroll-lock, focus, Escape and both animations all live in
-  // Sheet now. This component keeps only its own header (a grab handle plus a
-  // floating close button, which the shared header does not draw) and the body.
+  // Positioning, scroll-lock, focus, Escape, both animations, the drag and the
+  // close control all live in Sheet. The card art is the heading here, so the
+  // bar carries no title: just the grab handle and the shared ✕ (`SheetBar`).
+  // On the two-column layout the art is sticky, and the scroll edge is told
+  // to keep it whole while the detail column fades under the bar.
   return (
     <Sheet
       title="Card details"
       ariaLabel={ariaLabel}
       onClose={onClose}
       size="full"
-      headerSlot={<CardSheetHeader />}
-      contentClassName="!px-[16px] !pt-[4px] nav:!px-[24px]"
+      headerSlot={<SheetBar />}
+      contentClassName="!px-4 !pt-1 nav:!px-6"
+      scrollEdgePins="[data-decke-card-image]"
     >
       <CardDetailBody cardId={cardId ?? `${set}-${number}`} inSheet deckSlot={contextSlot} />
     </Sheet>
-  )
-}
-
-// Split out so it can call useSheetClose(), which only exists under a <Sheet>.
-// The card art is the heading here, so this row carries no title — just the
-// grab handle and a close button. Laid out with a matching-width spacer rather
-// than absolute positioning, so the handle stays optically centred without
-// depending on which skin's CSS happens to win on `position`.
-function CardSheetHeader() {
-  const close = useSheetClose()
-  return (
-    <div className="flex h-[44px] shrink-0 items-center justify-between px-[10px]">
-      <span aria-hidden className="h-[40px] w-[40px]" />
-      <span className="h-[4px] w-[40px] rounded-full bg-surface-tertiary nav:hidden" />
-      <button
-        type="button"
-        onClick={close}
-        aria-label="Close"
-        className="flex h-[40px] w-[40px] items-center justify-center rounded-full bg-surface-tertiary text-icon-default hover:bg-action-default-hover"
-      >
-        <Icon name="close" size={22} />
-      </button>
-    </div>
   )
 }
 
@@ -745,28 +835,36 @@ function CardTab({
 
   return (
     <>
-      {/* variant table */}
+      {/* variant table — the panel's first section. Its column header is the
+          list's own first row (same inset, same grid, a rule under it), so it
+          reads as the head of the rows below and not as a caption floating
+          between the tabs and the first card. */}
       <div
-        className="mt-[16px]"
         data-decke-variant-table
         data-decke-landmark="[data-decke-variant-table]"
         data-decke-label="the variant rows"
         data-decke-rank="container"
       >
-        <div className={`${VARIANT_GRID} mb-[8px] items-center px-[16px] text-[14px] text-text-muted`}>
+        <div
+          className={`${VARIANT_GRID} ${PANEL_X} items-center whitespace-nowrap pb-[8px] pt-[12px] text-[12px] font-bold uppercase tracking-wide text-text-secondary`}
+        >
           <span>Variant</span>
-          {/* Hidden on mobile (price label goes with the row, not the header column) */}
+          {/* Hidden on mobile (price label goes with the row, not the header
+              column). One line: set in caps it is wider than its 84px track,
+              and wrapping it to two lines knocked the whole header row out of
+              line; right-aligned, the overflow runs into the gap, not into
+              "Variant". */}
           <span className="hidden text-right gap:block">Market Price</span>
           <span className="text-right">Qty</span>
         </div>
-        <div className="flex flex-col gap-[10px]">
+        <div className={`${PANEL_ROWS} border-t ${PANEL_RULE}`}>
           {standard.map((v) => (
             <VariantRow key={v.variantId} v={v} onAdjust={onAdjust} />
           ))}
         </div>
 
         {special.length > 0 && (
-          <div className="mt-[10px]">
+          <div className={`border-t ${PANEL_RULE}`}>
             <button
               onClick={() => setShowAdditional(!showAdditional)}
               // PRESSABLE, and reviewed as such: the handler toggles one piece
@@ -778,13 +876,14 @@ function CardTab({
               data-decke-landmark="[data-decke-additional-variants]"
               data-decke-label="the Additional Variants disclosure"
               data-decke-clickable
-              className="flex w-full items-center gap-[8px] py-[10px] text-[14px] font-semibold text-text-primary"
+              aria-expanded={showAdditional}
+              className={`flex w-full items-center gap-[8px] ${PANEL_X} py-[12px] text-[14px] font-semibold text-text-primary`}
             >
               <Icon name="chevron-down" size={18} className={showAdditional ? '' : '-rotate-90'} />
               Additional Variants ({special.length})
             </button>
             {showAdditional && (
-              <div className="flex flex-col gap-[10px]">
+              <div className={`${PANEL_ROWS} border-t ${PANEL_RULE}`}>
                 {special.map((v) => (
                   <VariantRow key={v.variantId} v={v} onAdjust={onAdjust} />
                 ))}
@@ -800,6 +899,7 @@ function CardTab({
           column of the variant grid above and have no element of their own, so
           without this Deck-E could only ever ring a whole row. */}
       <div
+        className={`border-t ${PANEL_RULE} ${PANEL_X} pb-[16px] pt-[14px]`}
         data-decke-price-block
         data-decke-landmark="[data-decke-price-block]"
         data-decke-label="the price and buying block"
@@ -810,19 +910,19 @@ function CardTab({
             href={buyUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-[16px] inline-flex h-[40px] items-center gap-[8px] rounded-lg bg-action-brand px-[16px] text-[14px] font-bold text-action-brand-text hover:opacity-90"
+            className="mb-[10px] inline-flex h-[40px] items-center gap-[8px] rounded-lg bg-action-brand px-[16px] text-[14px] font-bold text-action-brand-text hover:opacity-90"
           >
             <Icon name="external" size={16} /> Buy on TCGplayer
           </a>
         )}
-        <p className="mt-[10px] text-[14px] text-text-muted">
+        <p className="text-[14px] text-text-muted">
           Prices from TCGplayer and Cardmarket, updated daily. DeckPal earns nothing from these links.
         </p>
       </div>
 
       {/* attacks */}
       {c.attacks.length > 0 && (
-        <div className="mt-[24px] border-t border-divider-subtle pt-[16px]">
+        <div className={`border-t ${PANEL_RULE} ${PANEL_X} pt-[16px]`}>
           {c.attacks.map((a) => (
             <div key={a.name} className="mb-[16px]">
               <div className="flex items-center justify-between">
@@ -850,7 +950,7 @@ function CardTab({
       )}
 
       {/* attribute grid */}
-      <div className="mt-[24px] grid grid-cols-2 gap-x-[40px] gap-y-[32px] border-t border-divider-subtle pt-[24px]">
+      <div className={`grid grid-cols-2 gap-x-[40px] gap-y-[32px] border-t ${PANEL_RULE} ${PANEL_X} pb-[24px] pt-[20px]`}>
         {c.types.length > 0 && (
           <Attribute label="Type">
             {c.types.map((t) => (

@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
 import { api, type SeriesDetailResponse, type SetSummary } from '../lib/api'
-import { Content, Spinner, ErrorState, BackPill, SetSymbolTile, ProgressBar } from '../components/ui'
+import { Content, Spinner, ErrorState, BackPill, ProgressBar } from '../components/ui'
+import { SetSymbolTile } from '../components/SetSymbolTile'
 import { SetLogo } from '../components/SetLogo'
 import { UpcomingSetRow } from '../components/UpcomingSetRow'
 import { fmtCalendarDate, setLevelLabel, setLevelFromCounts } from '../lib/format'
@@ -9,6 +10,7 @@ import { CARD_SEARCH_DEFAULTS } from './setSearch'
 import { useLateEntrance } from '../lib/lateEntrance'
 import { bundledSetLogo } from '../lib/releasedSetAssets'
 import { errorMeta, usePageMeta, type PageMeta } from '../lib/seo'
+import { errorState } from '../lib/siteMeta'
 
 /**
  * This page's title and description. Counts SETS the way the heading does
@@ -83,6 +85,7 @@ function SetRow({ set, seriesSlug }: { set: SetSummary; seriesSlug: string }) {
         {set.logoUrl || bundledSetLogo(set.setId) ? (
           <SetLogo
             setId={set.setId}
+            logoUrl={set.logoUrl}
             imgClassName="max-h-[64px] max-w-[112px]"
             platedImgClassName="max-h-[54px] max-w-[96px]"
           />
@@ -95,7 +98,14 @@ function SetRow({ set, seriesSlug }: { set: SetSummary; seriesSlug: string }) {
             below to run the full width of the card. */}
         <div className="flex items-start gap-[10px]">
           <div className="min-w-0 flex-1">
-            <div className="font-display truncate text-[16px] font-semibold text-text-primary">{set.name}</div>
+            {/* Two lines, then clamp. A single truncated line cut every subset
+                name at the word that says WHICH subset it is — "Crown Zenith
+                Galaria…", "Silver Tempest Traine…" (owner, 2026-11-27, 428px).
+                The longest set name in the catalog (31 characters) fits in two
+                lines at 390px; the clamp is only a backstop. */}
+            <div className="font-display line-clamp-2 break-words text-[16px] font-semibold leading-[21px] text-text-primary">
+              {set.name}
+            </div>
             <div className="text-[14px] text-text-muted">{fmtCalendarDate(set.releasedOn)}</div>
           </div>
           <SetSymbolTile setId={set.setId} name={set.name} size={36} />
@@ -103,22 +113,29 @@ function SetRow({ set, seriesSlug }: { set: SetSummary; seriesSlug: string }) {
         {/* The bar now takes all the slack instead of being capped at 120px, so
             it spans to the row's right edge. The labels still hold their size —
             they are the content, the bar absorbs the squeeze. */}
+        {/* The two labels hold FIXED widths (sized for "LVL MAX" and
+            "999/999", tabular figures): when they sized to their text, every
+            row's bar was a different length — 8/30 drew a longer bar than
+            98/141 — so bars could not be compared down the list. */}
         {c ? (
           <div className="mt-[10px] flex items-center gap-[8px]">
             <ProgressBar pct={c.pct} height={4} className="min-w-[40px] flex-1" />
-            <span className="shrink-0 whitespace-nowrap text-[14px] font-bold text-action-primary">
+            <span className="min-w-[60px] shrink-0 whitespace-nowrap text-right text-[14px] font-bold text-action-primary">
               {/* QUAL-05: read the server's already-correct level rather than
                   re-deriving one from the rounded display pct. */}
               LVL {setLevelLabel(c.setLevel ?? setLevelFromCounts(c.owned, c.total))}
             </span>
-            <span className="shrink-0 whitespace-nowrap text-[14px] text-text-muted">
+            <span className="min-w-[58px] shrink-0 whitespace-nowrap text-right text-[14px] tabular-nums text-text-muted">
               {c.owned}/{c.total}
             </span>
           </div>
         ) : (
           <div className="mt-[10px] text-[14px] text-text-muted">
             {set.cardCountTotal.toLocaleString()} cards
-            {set.secretCount > 0 ? ` · ${set.secretCount} secret` : ''}
+            {/* A promo set prints no "/N" total, so every card in it is past
+                the (zero) printed count — "119 cards · 119 secret". Secret
+                rares are only a thing where there is a printed set to exceed. */}
+            {set.secretCount > 0 && set.printedCount > 0 ? ` · ${set.secretCount} secret` : ''}
           </div>
         )}
       </div>
@@ -129,7 +146,7 @@ function SetRow({ set, seriesSlug }: { set: SetSummary; seriesSlug: string }) {
 export function SeriesDetail() {
   const { series } = useParams({ from: '/series/$series' })
   // Issue #49: the wrapper entrance fires while this is still a spinner.
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['series', series],
     queryFn: ({ signal }) => api.seriesDetail(series, signal),
   })
@@ -147,7 +164,7 @@ export function SeriesDetail() {
     <Content cap={1200}>
       <BackPill to="/series" label="All Series" />
       {isLoading && <Spinner label="Loading sets…" />}
-      {error && <ErrorState message={(error as Error).message} className={enter} />}
+      {error && <ErrorState {...errorState(error, 'Series', () => void refetch())} className={enter} />}
       {data && (
         <>
           <h1 className="mb-[2px] mt-[16px] text-[32px] font-bold leading-[40px] text-text-primary">

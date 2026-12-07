@@ -1,6 +1,13 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { api } from './api'
-import { deriveOffline, getConnectivity, setConnectivity, subscribeConnectivity, type ProbeOutcome } from './connectivity'
+import {
+  createProbeState,
+  deriveOffline,
+  getConnectivity,
+  offlineRetryDelay,
+  subscribeConnectivity,
+  type ProbeOutcome,
+} from './connectivity'
 
 /** Past this, a hung probe proves nothing — see `connectivity.ts`. */
 const PROBE_TIMEOUT_MS = 3000
@@ -15,7 +22,8 @@ const PROBE_TIMEOUT_MS = 3000
  * connection (Astra review, 2026-09-26). Self-limiting: only scheduled while
  * `offline` is true, and cancelled the moment a check clears it — never runs
  * at all on the common healthy path, so this is not the polling the rest of
- * this hook deliberately avoids.
+ * this hook deliberately avoids. The FIRST re-probe; each further one waits
+ * twice as long, up to a minute (`offlineRetryDelay`).
  */
 export const RETRY_WHILE_OFFLINE_MS = 5000
 
@@ -29,53 +37,72 @@ async function probe(): Promise<ProbeOutcome> {
   }
 }
 
+/** This page's reachability answer, shared by every mount of the hook. */
+const pageProbe = createProbeState(probe)
+
 /**
  * The banner and write gate share the latest probe outcome. A timed-out probe
  * leaves both unknown rather than treating a browser hint as proof.
  *
  * Event-driven on the healthy path — mount, `online`, `offline`, window
  * regaining `focus` — so this costs nothing while the tab sits idle online.
+ * A mount or a focus only asks again when the page's last answer is stale or
+ * was not "reachable" (`shouldProbeOnFocus`, connectivity.ts): iOS fires
+ * `focus` every time the page gets the screen back, the shell remounts on
+ * navigation, and each probe is a 401 from `/me` by design.
  * The one exception is a bounded self-retry while CONFIRMED offline (see
- * `RETRY_WHILE_OFFLINE_MS`), which stops the instant a check clears it. A
- * `generation` counter drops a superseded probe's result rather than letting
- * a slow one win a race against a newer check — the flap protection: rapid
- * on/off/on only ever lands on the LATEST settled answer.
+ * `RETRY_WHILE_OFFLINE_MS`), backing off and stopping the instant a check
+ * clears it. A generation counter drops a superseded probe's result rather
+ * than letting a slow one win a race against a newer check — the flap
+ * protection: rapid on/off/on only ever lands on the LATEST settled answer.
  */
 export function useConnectivity(): boolean {
   const offline = useSyncExternalStore(subscribeConnectivity, () => getConnectivity() === 'offline', () => false)
-  const generation = useRef(0)
 
   useEffect(() => {
     let disposed = false
     let retryTimer: number | null = null
+    let offlineAttempt = 0
     const clearRetry = () => {
       if (retryTimer !== null) {
         window.clearTimeout(retryTimer)
         retryTimer = null
       }
     }
-    const check = () => {
-      const gen = ++generation.current
-      if (getConnectivity() !== 'offline') setConnectivity('pending')
-      void probe().then((outcome) => {
-        if (disposed || gen !== generation.current) return // superseded by a newer check
-        setConnectivity(outcome)
-        clearRetry()
-        // See RETRY_WHILE_OFFLINE_MS: only self-schedules while confirmed
-        // offline, so recovery doesn't depend on another browser event firing.
-        if (deriveOffline(outcome)) retryTimer = window.setTimeout(check, RETRY_WHILE_OFFLINE_MS)
-      })
+    // See RETRY_WHILE_OFFLINE_MS: only self-schedules while confirmed offline,
+    // so recovery doesn't depend on another browser event firing. `null` is a
+    // superseded probe: the newer one's caller schedules.
+    const afterProbe = (outcome: ProbeOutcome | null) => {
+      if (disposed || outcome === null) return
+      clearRetry()
+      if (deriveOffline(outcome)) retryTimer = window.setTimeout(check, offlineRetryDelay(offlineAttempt++, RETRY_WHILE_OFFLINE_MS))
+      else offlineAttempt = 0
     }
-    check()
-    window.addEventListener('online', check)
-    window.addEventListener('offline', check)
-    window.addEventListener('focus', check)
+    function check() {
+      void pageProbe.run().then(afterProbe)
+    }
+    // `online`/`offline` are the browser saying the link changed: always ask.
+    const onLinkChange = () => {
+      offlineAttempt = 0
+      check()
+    }
+    const onFocus = () => {
+      if (pageProbe.shouldAsk(Date.now())) check()
+    }
+    // A remount (connectivity.ts, "one answer per page") asks only when a focus
+    // would; one that finds a probe in flight takes that probe's answer.
+    const pending = pageProbe.inFlight()
+    if (pageProbe.shouldAsk(Date.now())) check()
+    else if (pending) void pending.then(afterProbe)
+    window.addEventListener('online', onLinkChange)
+    window.addEventListener('offline', onLinkChange)
+    window.addEventListener('focus', onFocus)
     return () => {
       disposed = true
       clearRetry()
-      window.removeEventListener('online', check)
-      window.removeEventListener('offline', check)
-      window.removeEventListener('focus', check)
+      window.removeEventListener('online', onLinkChange)
+      window.removeEventListener('offline', onLinkChange)
+      window.removeEventListener('focus', onFocus)
     }
   }, [])
 

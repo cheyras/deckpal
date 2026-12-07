@@ -11,6 +11,8 @@ import { fmtNumber, typeColor } from '../lib/format'
 import { SignInPrompt } from '../components/SignInPrompt'
 import { useLateEntrance } from '../lib/lateEntrance'
 import { errorMeta, usePageMeta, type PageMeta } from '../lib/seo'
+import { errorState } from '../lib/siteMeta'
+import { lastDexSearch } from './dexSearch'
 
 /**
  * This page's title and description, from the species header. `cardPool` is
@@ -72,6 +74,7 @@ function toCardRow(c: SpeciesDetailCard, seriesSlug: string | null): CardRow {
         }),
     seriesSlug: seriesSlug ?? undefined,
     setId: c.set.setId,
+    setName: c.set.name,
   }
 }
 
@@ -81,7 +84,7 @@ export function SpeciesDetail() {
   const navigate = useNavigate({ from: '/pokedex/$speciesId' })
   const [ownedOnly, setOwnedOnly] = useState(false)
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['species', speciesId],
     queryFn: ({ signal }) => api.species(speciesId, signal),
   })
@@ -117,11 +120,11 @@ export function SpeciesDetail() {
   return (
     <Content cap={1165}>
       <div className="mb-[16px]">
-        <BackPill to="/pokedex" label="Pokédex" />
+        <BackPill to="/pokedex" search={lastDexSearch()} label="Pokédex" />
       </div>
 
       {isLoading && !data && <Spinner label="Loading species…" />}
-      {error && <ErrorState message={(error as Error).message} className={enter} />}
+      {error && <ErrorState {...errorState(error, 'Pokémon', () => void refetch())} className={enter} />}
 
       {sp && (
         <>
@@ -198,7 +201,9 @@ export function SpeciesDetail() {
             {sp.captured === undefined ? (
               <SignInPrompt title="Track this Pokémon" />
             ) : (
-              <label className="flex cursor-pointer items-center gap-[8px] text-[14px] text-text-body">
+              // `py-3 -my-3`: the whole label is the 44px target (the box
+              // alone is 13px), without moving the row.
+              <label className="-my-3 flex cursor-pointer items-center gap-[8px] py-3 text-[14px] text-text-body">
                 <input type="checkbox" checked={ownedOnly} onChange={(e) => setOwnedOnly(e.target.checked)} />
                 Owned only
               </label>
@@ -217,7 +222,7 @@ export function SpeciesDetail() {
                 {ownedOnly ? 'You own none of this species yet.' : 'No cards found for this species.'}
               </div>
             ) : (
-              <GridView cards={cards} seriesSlug="" setId="" ownership={sp.captured !== undefined} />
+              <GridView cards={cards} seriesSlug="" setId="" ownership={sp.captured !== undefined} showSet />
             )}
           </div>
         </>

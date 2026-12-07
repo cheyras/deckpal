@@ -1,0 +1,4086 @@
+{
+ "as_of": "2026-12-05",
+ "method": "shipping OCR (scripts/scan-bench/ocr.ts readCard) on the high.webp art framed as a 480x670 capture; class per set: A bare number read on any card or printed-set-code denominator null, B a pair read on any card, C neither",
+ "bareNumberSets": [
+  "mee",
+  "mep",
+  "sve",
+  "svp"
+ ],
+ "counts": {
+  "cards": 330,
+  "sets": 51,
+  "A": 40,
+  "B": 179,
+  "C": 111
+ },
+ "sets": {
+  "bw1": {
+   "class": "C",
+   "cards": 8,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 8
+  },
+  "col1": {
+   "class": "B",
+   "cards": 8,
+   "bareRead": 0,
+   "pairRead": 8,
+   "noneRead": 0
+  },
+  "dp1": {
+   "class": "B",
+   "cards": 8,
+   "bareRead": 0,
+   "pairRead": 7,
+   "noneRead": 1
+  },
+  "g1": {
+   "class": "B",
+   "cards": 9,
+   "bareRead": 0,
+   "pairRead": 9,
+   "noneRead": 0
+  },
+  "hgss1": {
+   "class": "B",
+   "cards": 8,
+   "bareRead": 0,
+   "pairRead": 3,
+   "noneRead": 5
+  },
+  "mee": {
+   "class": "A",
+   "cards": 16,
+   "bareRead": 8,
+   "pairRead": 0,
+   "noneRead": 8
+  },
+  "sm1": {
+   "class": "B",
+   "cards": 11,
+   "bareRead": 0,
+   "pairRead": 2,
+   "noneRead": 9
+  },
+  "sm3": {
+   "class": "B",
+   "cards": 3,
+   "bareRead": 0,
+   "pairRead": 3,
+   "noneRead": 0
+  },
+  "sv06.5": {
+   "class": "B",
+   "cards": 2,
+   "bareRead": 0,
+   "pairRead": 2,
+   "noneRead": 0
+  },
+  "sve": {
+   "class": "A",
+   "cards": 24,
+   "bareRead": 17,
+   "pairRead": 0,
+   "noneRead": 7
+  },
+  "swsh12.5": {
+   "class": "B",
+   "cards": 8,
+   "bareRead": 0,
+   "pairRead": 8,
+   "noneRead": 0
+  },
+  "swsh7": {
+   "class": "B",
+   "cards": 3,
+   "bareRead": 0,
+   "pairRead": 3,
+   "noneRead": 0
+  },
+  "tk-bw-z": {
+   "class": "B",
+   "cards": 12,
+   "bareRead": 0,
+   "pairRead": 12,
+   "noneRead": 0
+  },
+  "tk-xy-n": {
+   "class": "C",
+   "cards": 12,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 12
+  },
+  "xy1": {
+   "class": "B",
+   "cards": 9,
+   "bareRead": 0,
+   "pairRead": 8,
+   "noneRead": 1
+  },
+  "xy12": {
+   "class": "B",
+   "cards": 9,
+   "bareRead": 0,
+   "pairRead": 6,
+   "noneRead": 3
+  },
+  "tk-xy-sy": {
+   "class": "C",
+   "cards": 12,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 12
+  },
+  "tk-xy-w": {
+   "class": "C",
+   "cards": 11,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 11
+  },
+  "base1": {
+   "class": "B",
+   "cards": 6,
+   "bareRead": 0,
+   "pairRead": 5,
+   "noneRead": 1
+  },
+  "base4": {
+   "class": "B",
+   "cards": 6,
+   "bareRead": 0,
+   "pairRead": 4,
+   "noneRead": 2
+  },
+  "ecard1": {
+   "class": "B",
+   "cards": 6,
+   "bareRead": 0,
+   "pairRead": 6,
+   "noneRead": 0
+  },
+  "ex1": {
+   "class": "B",
+   "cards": 6,
+   "bareRead": 0,
+   "pairRead": 6,
+   "noneRead": 0
+  },
+  "ex13": {
+   "class": "B",
+   "cards": 6,
+   "bareRead": 0,
+   "pairRead": 3,
+   "noneRead": 3
+  },
+  "ex16": {
+   "class": "B",
+   "cards": 6,
+   "bareRead": 0,
+   "pairRead": 3,
+   "noneRead": 3
+  },
+  "ex9": {
+   "class": "B",
+   "cards": 6,
+   "bareRead": 0,
+   "pairRead": 6,
+   "noneRead": 0
+  },
+  "gym1": {
+   "class": "B",
+   "cards": 6,
+   "bareRead": 0,
+   "pairRead": 6,
+   "noneRead": 0
+  },
+  "gym2": {
+   "class": "B",
+   "cards": 6,
+   "bareRead": 0,
+   "pairRead": 6,
+   "noneRead": 0
+  },
+  "neo1": {
+   "class": "B",
+   "cards": 6,
+   "bareRead": 0,
+   "pairRead": 5,
+   "noneRead": 1
+  },
+  "sm2": {
+   "class": "B",
+   "cards": 3,
+   "bareRead": 0,
+   "pairRead": 3,
+   "noneRead": 0
+  },
+  "sv01": {
+   "class": "B",
+   "cards": 2,
+   "bareRead": 0,
+   "pairRead": 2,
+   "noneRead": 0
+  },
+  "swsh6": {
+   "class": "B",
+   "cards": 3,
+   "bareRead": 0,
+   "pairRead": 3,
+   "noneRead": 0
+  },
+  "tk-bw-e": {
+   "class": "B",
+   "cards": 12,
+   "bareRead": 0,
+   "pairRead": 12,
+   "noneRead": 0
+  },
+  "tk-dp-l": {
+   "class": "C",
+   "cards": 1,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 1
+  },
+  "tk-sm-l": {
+   "class": "C",
+   "cards": 1,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 1
+  },
+  "tk-xy-latio": {
+   "class": "C",
+   "cards": 12,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 12
+  },
+  "mfb": {
+   "class": "C",
+   "cards": 4,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 4
+  },
+  "sv03": {
+   "class": "B",
+   "cards": 1,
+   "bareRead": 0,
+   "pairRead": 1,
+   "noneRead": 0
+  },
+  "swsh8": {
+   "class": "B",
+   "cards": 2,
+   "bareRead": 0,
+   "pairRead": 2,
+   "noneRead": 0
+  },
+  "tk-ex-latia": {
+   "class": "B",
+   "cards": 1,
+   "bareRead": 0,
+   "pairRead": 1,
+   "noneRead": 0
+  },
+  "tk-ex-m": {
+   "class": "C",
+   "cards": 2,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 2
+  },
+  "sv02": {
+   "class": "B",
+   "cards": 2,
+   "bareRead": 0,
+   "pairRead": 2,
+   "noneRead": 0
+  },
+  "tk-xy-latia": {
+   "class": "C",
+   "cards": 11,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 11
+  },
+  "tk-ex-latio": {
+   "class": "B",
+   "cards": 1,
+   "bareRead": 0,
+   "pairRead": 1,
+   "noneRead": 0
+  },
+  "tk-ex-p": {
+   "class": "C",
+   "cards": 2,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 2
+  },
+  "tk-sm-r": {
+   "class": "C",
+   "cards": 2,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 2
+  },
+  "tk-xy-p": {
+   "class": "C",
+   "cards": 10,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 10
+  },
+  "tk-xy-b": {
+   "class": "C",
+   "cards": 11,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 11
+  },
+  "sv03.5": {
+   "class": "B",
+   "cards": 1,
+   "bareRead": 0,
+   "pairRead": 1,
+   "noneRead": 0
+  },
+  "sm4": {
+   "class": "B",
+   "cards": 1,
+   "bareRead": 0,
+   "pairRead": 1,
+   "noneRead": 0
+  },
+  "tk-dp-m": {
+   "class": "C",
+   "cards": 1,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 1
+  },
+  "tk-xy-su": {
+   "class": "C",
+   "cards": 11,
+   "bareRead": 0,
+   "pairRead": 0,
+   "noneRead": 11
+  }
+ },
+ "byEye": {
+  "bw1": "B: a number pair is printed (seen by eye); the shipping OCR missed the small strip on the catalogue art",
+  "tk-xy-n": "B: a number pair is printed (seen by eye); the shipping OCR missed the small strip on the catalogue art",
+  "tk-xy-sy": "B: a number pair is printed (seen by eye); the shipping OCR missed the small strip on the catalogue art",
+  "tk-xy-su": "B: a number pair is printed (seen by eye); the shipping OCR missed the small strip on the catalogue art",
+  "tk-xy-p": "B: a number pair is printed (seen by eye); the shipping OCR missed the small strip on the catalogue art",
+  "tk-ex-m": "B: a number pair is printed (seen by eye); the shipping OCR missed the small strip on the catalogue art",
+  "tk-ex-p": "B: a number pair is printed (seen by eye); the shipping OCR missed the small strip on the catalogue art",
+  "tk-dp-l": "B: a number pair is printed (seen by eye); the shipping OCR missed the small strip on the catalogue art",
+  "tk-dp-m": "B: a number pair is printed (seen by eye); the shipping OCR missed the small strip on the catalogue art",
+  "sm1-170": "C: no collector number printed (Sun & Moon basic energy)",
+  "sm1-172": "C: no collector number printed (Sun & Moon basic energy)",
+  "sm1-169": "C: no collector number printed (Sun & Moon basic energy)",
+  "sm1-165": "C: no collector number printed (Sun & Moon basic energy)",
+  "sm1-164": "C: no collector number printed (Sun & Moon basic energy)",
+  "sm1-167": "C: no collector number printed (Sun & Moon basic energy)",
+  "sm1-163": "B: secret-rare pair NNN/149 printed",
+  "sm1-171": "C: no collector number printed (Sun & Moon basic energy)",
+  "sm1-162": "B: secret-rare pair NNN/149 printed",
+  "sm1-168": "C: no collector number printed (Sun & Moon basic energy)",
+  "sm1-166": "C: no collector number printed (Sun & Moon basic energy)",
+  "mfb": "C: no collector number printed (seen by eye)",
+  "tk-sm-l-5": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-sm-r-2": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-sm-r-20": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-b-10": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-b-18": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-b-2": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-b-22": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-b-24": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-b-3": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-b-5": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-b-6": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-b-7": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-b-8": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-b-9": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latia-1": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latia-10": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latia-17": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latia-19": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latia-2": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latia-22": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latia-28": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latia-3": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latia-5": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latia-8": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latia-9": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-10": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-16": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-17": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-18": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-2": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-29": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-3": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-5": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-6": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-7": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-8": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-latio-9": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-w-10": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-w-17": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-w-21": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-w-22": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-w-27": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-w-3": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-w-5": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-w-6": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-w-7": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-w-8": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row",
+  "tk-xy-w-9": "X: the deployed high.webp is a placeholder, not card art; unclassifiable and not a fair bench row"
+ },
+ "cards": {
+  "bw1-111": {
+   "class": "C",
+   "type": "darkness",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "col1-94": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "94",
+    "denominator": "95",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "dp1-129": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "129",
+    "denominator": "130",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "g1-81": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "81",
+    "denominator": "83",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "hgss1-121": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-007": {
+   "class": "A",
+   "type": "darkness",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-015": {
+   "class": "A",
+   "type": "darkness",
+   "read": {
+    "number": "015",
+    "denominator": null,
+    "setCode": "MEE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "sm1-170": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "sm3-168": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "168",
+    "denominator": "147",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sv06.5-098": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "098",
+    "denominator": "064",
+    "setCode": "SFA",
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-007": {
+   "class": "A",
+   "type": "darkness",
+   "read": {
+    "number": "007",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "sve-015": {
+   "class": "A",
+   "type": "darkness",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-023": {
+   "class": "A",
+   "type": "darkness",
+   "read": {
+    "number": "023",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "swsh12.5-158": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "158",
+    "denominator": "159",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "swsh7-236": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "236",
+    "denominator": "203",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-10": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "10",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-20": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "20",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-22": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "22",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-24": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "24",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-26": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "26",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-28": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "28",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-3": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "3",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-5": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "5",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-6": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "6",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-7": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "7",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-8": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "8",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-z-9": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "9",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-xy-n-19": {
+   "class": "C",
+   "type": "darkness",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-n-22": {
+   "class": "C",
+   "type": "darkness",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-n-26": {
+   "class": "C",
+   "type": "darkness",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-n-28": {
+   "class": "C",
+   "type": "darkness",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "xy1-138": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "138",
+    "denominator": "146",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "xy12-97": {
+   "class": "B",
+   "type": "darkness",
+   "read": {
+    "number": "97",
+    "denominator": "108",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "g1-83": {
+   "class": "B",
+   "type": "fairy",
+   "read": {
+    "number": "83",
+    "denominator": "83",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sm1-172": {
+   "class": "B",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "sm3-169": {
+   "class": "B",
+   "type": "fairy",
+   "read": {
+    "number": "169",
+    "denominator": "147",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-xy-sy-10": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-sy-12": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-sy-17": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-sy-18": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-sy-2": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-sy-25": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-sy-3": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-sy-5": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-sy-6": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-sy-7": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-sy-8": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-sy-9": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-w-10": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-w-17": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-w-21": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-w-22": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-w-27": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-w-3": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-w-5": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-w-6": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-w-7": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-w-8": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-w-9": {
+   "class": "C",
+   "type": "fairy",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "xy1-140": {
+   "class": "B",
+   "type": "fairy",
+   "read": {
+    "number": "140",
+    "denominator": "146",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "xy12-99": {
+   "class": "B",
+   "type": "fairy",
+   "read": {
+    "number": "99",
+    "denominator": "108",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base1-97": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "97",
+    "denominator": "102",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base4-125": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "125",
+    "denominator": "130",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "bw1-110": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "col1-93": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "20",
+    "denominator": "1",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "dp1-128": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "128",
+    "denominator": "130",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ecard1-160": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "160",
+    "denominator": "165",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex1-105": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "105",
+    "denominator": "109",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex13-110": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex16-108": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex9-106": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "106",
+    "denominator": "106",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "g1-80": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "80",
+    "denominator": "83",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym1-127": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "127",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym2-127": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "127",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "hgss1-120": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "120",
+    "denominator": "123",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-006": {
+   "class": "A",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-014": {
+   "class": "A",
+   "type": "fighting",
+   "read": {
+    "number": "014",
+    "denominator": null,
+    "setCode": "MEE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "neo1-106": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "106",
+    "denominator": "111",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sm1-169": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "sm2-169": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "169",
+    "denominator": "145",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sv01-258": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "258",
+    "denominator": "198",
+    "setCode": "SVI",
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-006": {
+   "class": "A",
+   "type": "fighting",
+   "read": {
+    "number": "006",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "sve-014": {
+   "class": "A",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-022": {
+   "class": "A",
+   "type": "fighting",
+   "read": {
+    "number": "022",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "swsh12.5-157": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "157",
+    "denominator": "159",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "swsh6-233": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "233",
+    "denominator": "198",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-10": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "10",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-2": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "2",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-20": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "20",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-22": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "22",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-26": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "26",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-28": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "28",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-3": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "3",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-5": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "5",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-6": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "6",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-7": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "7",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-8": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "8",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-bw-e-9": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "9",
+    "denominator": "30",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-dp-l-11": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-sm-l-5": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-10": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-17": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-2": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-3": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-5": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-6": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-7": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-8": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-9": {
+   "class": "C",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "xy1-137": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": "137",
+    "denominator": "146",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "xy12-96": {
+   "class": "B",
+   "type": "fighting",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base1-98": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "98",
+    "denominator": "102",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base4-126": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "126",
+    "denominator": "130",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "bw1-106": {
+   "class": "C",
+   "type": "fire",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "col1-89": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "020",
+    "denominator": "1",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "dp1-124": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "124",
+    "denominator": "130",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ecard1-161": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "161",
+    "denominator": "165",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex1-108": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "108",
+    "denominator": "109",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex13-106": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex16-104": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "104",
+    "denominator": "108",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex9-102": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "102",
+    "denominator": "106",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "g1-76": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "76",
+    "denominator": "83",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym1-128": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "128",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym2-128": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "128",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "hgss1-116": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-002": {
+   "class": "A",
+   "type": "fire",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-010": {
+   "class": "A",
+   "type": "fire",
+   "read": {
+    "number": "010",
+    "denominator": null,
+    "setCode": "MEE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "mfb-16": {
+   "class": "C",
+   "type": "fire",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "neo1-107": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "107",
+    "denominator": "111",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sm1-165": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "sm3-167": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "167",
+    "denominator": "147",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sv03-230": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "230",
+    "denominator": "197",
+    "setCode": "OBF",
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-002": {
+   "class": "A",
+   "type": "fire",
+   "read": {
+    "number": "002",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "sve-010": {
+   "class": "A",
+   "type": "fire",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-018": {
+   "class": "A",
+   "type": "fire",
+   "read": {
+    "number": "018",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "swsh12.5-153": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "153",
+    "denominator": "159",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "swsh8-284": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "284",
+    "denominator": "264",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-ex-latia-10": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "10",
+    "denominator": "10",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-ex-m-11": {
+   "class": "C",
+   "type": "fire",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "xy1-133": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "133",
+    "denominator": "146",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "xy12-92": {
+   "class": "B",
+   "type": "fire",
+   "read": {
+    "number": "92",
+    "denominator": "108",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base1-99": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "99",
+    "denominator": "102",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base4-127": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "bw1-105": {
+   "class": "C",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "col1-88": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "88",
+    "denominator": "95",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "dp1-123": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "123",
+    "denominator": "130",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ecard1-162": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "162",
+    "denominator": "165",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex1-104": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "104",
+    "denominator": "109",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex13-105": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "105",
+    "denominator": "110",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex16-103": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex9-101": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "101",
+    "denominator": "106",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "g1-75": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "75",
+    "denominator": "83",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym1-129": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "129",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym2-129": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "129",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "hgss1-115": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-001": {
+   "class": "A",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-009": {
+   "class": "A",
+   "type": "grass",
+   "read": {
+    "number": "009",
+    "denominator": null,
+    "setCode": "MEE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "mfb-8": {
+   "class": "C",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "neo1-108": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sm1-164": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "sm2-167": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "167",
+    "denominator": "145",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sv02-278": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "278",
+    "denominator": "193",
+    "setCode": "PAL",
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-001": {
+   "class": "A",
+   "type": "grass",
+   "read": {
+    "number": "001",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "sve-009": {
+   "class": "A",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-017": {
+   "class": "A",
+   "type": "grass",
+   "read": {
+    "number": "017",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "swsh12.5-152": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "152",
+    "denominator": "159",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "swsh8-283": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "283",
+    "denominator": "264",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-xy-latia-1": {
+   "class": "C",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latia-19": {
+   "class": "C",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latia-2": {
+   "class": "C",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latia-3": {
+   "class": "C",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latia-5": {
+   "class": "C",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "xy1-132": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": "132",
+    "denominator": "146",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "xy12-91": {
+   "class": "B",
+   "type": "grass",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base1-100": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "100",
+    "denominator": "102",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base4-128": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "128",
+    "denominator": "130",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "bw1-108": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "col1-91": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "20",
+    "denominator": "1",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "dp1-126": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "126",
+    "denominator": "130",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ecard1-163": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "163",
+    "denominator": "165",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex1-109": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "109",
+    "denominator": "109",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex13-108": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "108",
+    "denominator": "110",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex16-106": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "106",
+    "denominator": "108",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex9-104": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "104",
+    "denominator": "106",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "g1-78": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "78",
+    "denominator": "83",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym1-130": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "130",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym2-130": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "130",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "hgss1-118": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "118",
+    "denominator": "123",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-004": {
+   "class": "A",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-012": {
+   "class": "A",
+   "type": "lightning",
+   "read": {
+    "number": "012",
+    "denominator": null,
+    "setCode": "MEE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "mfb-24": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "neo1-109": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "109",
+    "denominator": "111",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sm1-167": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "sm2-168": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "168",
+    "denominator": "145",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sv01-257": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "257",
+    "denominator": "198",
+    "setCode": "SVI",
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-004": {
+   "class": "A",
+   "type": "lightning",
+   "read": {
+    "number": "004",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "sve-012": {
+   "class": "A",
+   "type": "lightning",
+   "read": {
+    "number": "012",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "sve-020": {
+   "class": "A",
+   "type": "lightning",
+   "read": {
+    "number": "020",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "swsh12.5-155": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "155",
+    "denominator": "159",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "swsh7-235": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "235",
+    "denominator": "203",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-ex-latio-10": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "10",
+    "denominator": "10",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-ex-m-12": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-ex-p-11": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-sm-r-2": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-p-10": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-p-17": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-p-18": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-p-2": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-p-29": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-p-3": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-p-5": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-p-6": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-p-8": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-p-9": {
+   "class": "C",
+   "type": "lightning",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "xy1-135": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "135",
+    "denominator": "146",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "xy12-94": {
+   "class": "B",
+   "type": "lightning",
+   "read": {
+    "number": "94",
+    "denominator": "108",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "bw1-112": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "col1-95": {
+   "class": "B",
+   "type": "metal",
+   "read": {
+    "number": "95",
+    "denominator": "95",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "dp1-130": {
+   "class": "B",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "g1-82": {
+   "class": "B",
+   "type": "metal",
+   "read": {
+    "number": "82",
+    "denominator": "83",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "hgss1-122": {
+   "class": "B",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-008": {
+   "class": "A",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-016": {
+   "class": "A",
+   "type": "metal",
+   "read": {
+    "number": "016",
+    "denominator": null,
+    "setCode": "MEE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "sm1-163": {
+   "class": "B",
+   "type": "metal",
+   "read": {
+    "number": "163",
+    "denominator": "149",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "sm1-171": {
+   "class": "B",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "sv06.5-099": {
+   "class": "B",
+   "type": "metal",
+   "read": {
+    "number": "099",
+    "denominator": "064",
+    "setCode": "SFA",
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-008": {
+   "class": "A",
+   "type": "metal",
+   "read": {
+    "number": "008",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "sve-016": {
+   "class": "A",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-024": {
+   "class": "A",
+   "type": "metal",
+   "read": {
+    "number": "024",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "swsh12.5-159": {
+   "class": "B",
+   "type": "metal",
+   "read": {
+    "number": "159",
+    "denominator": "159",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "swsh7-237": {
+   "class": "B",
+   "type": "metal",
+   "read": {
+    "number": "237",
+    "denominator": "203",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-xy-b-10": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-b-18": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-b-2": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-b-22": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-b-24": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-b-3": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-b-5": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-b-6": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-b-7": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-b-8": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-b-9": {
+   "class": "C",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "xy1-139": {
+   "class": "B",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": "POR",
+    "bare": false
+   },
+   "eye": null
+  },
+  "xy12-98": {
+   "class": "B",
+   "type": "metal",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base1-101": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base4-129": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "129",
+    "denominator": "130",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "bw1-109": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "col1-92": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "20",
+    "denominator": "1",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "dp1-127": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "127",
+    "denominator": "130",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ecard1-164": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "164",
+    "denominator": "165",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex1-107": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "107",
+    "denominator": "109",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex13-109": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex16-107": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex9-105": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "105",
+    "denominator": "106",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "g1-79": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "79",
+    "denominator": "83",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym1-131": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "131",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym2-131": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "131",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "hgss1-119": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "119",
+    "denominator": "123",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-005": {
+   "class": "A",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-013": {
+   "class": "A",
+   "type": "psychic",
+   "read": {
+    "number": "013",
+    "denominator": null,
+    "setCode": "MEE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "neo1-110": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "10",
+    "denominator": "11",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sm1-162": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "162",
+    "denominator": "149",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "sm1-168": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "sv03.5-207": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "207",
+    "denominator": "165",
+    "setCode": "MEW",
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-005": {
+   "class": "A",
+   "type": "psychic",
+   "read": {
+    "number": "005",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "sve-013": {
+   "class": "A",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-021": {
+   "class": "A",
+   "type": "psychic",
+   "read": {
+    "number": "021",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "swsh12.5-156": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "156",
+    "denominator": "159",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "swsh6-232": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "232",
+    "denominator": "198",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-ex-p-12": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-sm-r-20": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latia-10": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latia-17": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latia-22": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latia-28": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latia-8": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latia-9": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-16": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-18": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-latio-29": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "X"
+  },
+  "tk-xy-n-10": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-n-17": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-n-25": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-n-5": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-n-6": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-n-7": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-n-8": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-n-9": {
+   "class": "C",
+   "type": "psychic",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "xy1-136": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "136",
+    "denominator": "146",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "xy12-95": {
+   "class": "B",
+   "type": "psychic",
+   "read": {
+    "number": "95",
+    "denominator": "108",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base1-102": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "102",
+    "denominator": "102",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "base4-130": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "bw1-107": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "col1-90": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "90",
+    "denominator": "95",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "dp1-125": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "125",
+    "denominator": "130",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ecard1-165": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "165",
+    "denominator": "165",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex1-106": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "106",
+    "denominator": "109",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex13-107": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "107",
+    "denominator": "110",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex16-105": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "105",
+    "denominator": "108",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "ex9-103": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "103",
+    "denominator": "106",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "g1-77": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "77",
+    "denominator": "83",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym1-132": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "132",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "gym2-132": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "132",
+    "denominator": "132",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "hgss1-117": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-003": {
+   "class": "A",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "mee-011": {
+   "class": "A",
+   "type": "water",
+   "read": {
+    "number": "011",
+    "denominator": null,
+    "setCode": "MEE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "mfb-32": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "neo1-111": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "11",
+    "denominator": "11",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sm1-166": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "C"
+  },
+  "sm4-124": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "124",
+    "denominator": "111",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sv02-279": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "279",
+    "denominator": "193",
+    "setCode": "PAL",
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-003": {
+   "class": "A",
+   "type": "water",
+   "read": {
+    "number": "003",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "sve-011": {
+   "class": "A",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "sve-019": {
+   "class": "A",
+   "type": "water",
+   "read": {
+    "number": "019",
+    "denominator": null,
+    "setCode": "SVE",
+    "bare": true
+   },
+   "eye": null
+  },
+  "swsh12.5-154": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "154",
+    "denominator": "159",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "swsh6-231": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "231",
+    "denominator": "198",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "tk-dp-m-12": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-su-1": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-su-10": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-su-17": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-su-19": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-su-2": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-su-22": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-su-28": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-su-3": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-su-5": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-su-8": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "tk-xy-su-9": {
+   "class": "C",
+   "type": "water",
+   "read": {
+    "number": null,
+    "denominator": null,
+    "setCode": null,
+    "bare": false
+   },
+   "eye": "B"
+  },
+  "xy1-134": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "134",
+    "denominator": "146",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  },
+  "xy12-93": {
+   "class": "B",
+   "type": "water",
+   "read": {
+    "number": "93",
+    "denominator": "108",
+    "setCode": null,
+    "bare": false
+   },
+   "eye": null
+  }
+ },
+ "byEyeNote": "2026-12-05 spot check of the bottom strip of 18 printings by eye. Keys are a set id or a card id; a card key wins over its set. The first letter is the corrected class. Five XY trainer-kit decks reuse ONE image (printing one number) across up to 12 cards of one type.",
+ "countsByEye": {
+  "A": 40,
+  "B": 229,
+  "C": 13,
+  "X": 48
+ }
+}

@@ -130,3 +130,25 @@ test('fixed descriptions fit in a search snippet', () => {
     }
   }
 })
+
+test('errorState: a 404 is named for the page and offers no Retry; anything else keeps its message and can retry', async () => {
+  const { errorState } = await import('../../lib/siteMeta')
+  const retry = () => {}
+  assert.deepEqual(errorState({ status: 404, message: "No card 'swsh9-TG30'" }, 'Card', retry), {
+    title: 'Card not found',
+    message: 'It may have moved, or the link is wrong.',
+  })
+  assert.deepEqual(errorState({ status: 503, message: 'Service unavailable' }, 'Card', retry), {
+    message: 'Service unavailable',
+    onRetry: retry,
+  })
+  assert.deepEqual(errorState(new TypeError('Failed to fetch'), 'Set'), { message: 'Failed to fetch' })
+  assert.deepEqual(errorState(null, 'Set'), { message: 'Please try again.' })
+})
+
+test('the catalog record pages render their failed state through errorState', () => {
+  for (const [name, thing] of [['SeriesDetail', 'Series'], ['SetDetail', 'Set'], ['CardDetail', 'Card'], ['SpeciesDetail', 'Pokémon']] as const) {
+    const src = read(`../${name}.tsx`)
+    assert.ok(src.includes(`<ErrorState {...errorState(error, '${thing}', `), `${name} must show errorState(error, '${thing}', …)`)
+  }
+})

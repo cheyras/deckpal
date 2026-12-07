@@ -41,6 +41,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Icon } from '../../components/Icon'
+import { CloseButton } from '../../components/ui/CloseButton'
 import { api } from '../../lib/api'
 import type { DeckEInstance } from './runtime'
 import { DeckeScreen, type ScreenSpec } from './DeckeScreen'
@@ -300,7 +301,8 @@ export function DeckeOpeners({
               // above, so three of them read as three more cards. A chip is a
               // suggestion; it should sit BELOW the surface it offers to fill,
               // not level with it.
-              'rounded-full border border-surface-tertiary bg-transparent',
+              // `touch-hit`: drawn 34px tall, a full 44px under a thumb.
+              'touch-hit rounded-full border border-surface-tertiary bg-transparent',
               'px-[13px] py-[7px] text-[13px] leading-[18px] text-text-secondary',
               'motion-safe:transition-colors hover:border-border-default hover:bg-surface-secondary',
               'hover:text-text-primary focus-visible:outline focus-visible:outline-2',
@@ -2037,11 +2039,24 @@ export function DeckeChat({
           return false
         }
       }
-      if (focus(el)) return
-      requestAnimationFrame(() => {
+      // <body> is not somewhere to go back TO: it is what focus is when it is
+      // nowhere — which is what it was when a tap on the launcher opened him on
+      // a phone (no composer focus there), and "restoring" it ended the restore.
+      if (el !== document.body && focus(el)) return
+      // NOT "after a frame": he says goodbye first, and on a phone the launcher
+      // came back the better part of a second later, by which time the single
+      // frame had looked, found nothing and left focus on <body>. So it keeps
+      // looking for up to ~1.5s — and stops the moment focus has gone anywhere
+      // real on its own, or a dialog has taken it.
+      let frames = 0
+      const settle = () => {
         if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
-        focus(document.querySelector<HTMLElement>('button[aria-label="Chat with Deck-E"]'))
-      })
+        const active = document.activeElement
+        if (active && active !== document.body) return
+        if (focus(document.querySelector<HTMLElement>('button[aria-label="Chat with Deck-E"]'))) return
+        if (++frames < 90) requestAnimationFrame(settle)
+      }
+      requestAnimationFrame(settle)
     }
     // `visible`, so the restore lands when the panel is actually gone. On `open`
     // it would fire a frame into the exit, and the rAF fallback would then race
@@ -2714,7 +2729,7 @@ export function DeckeChat({
           class exists for. `font-normal` because Fraunces at 400 already reads
           heavier than the sans at 600 beside it.
         */}
-        <header className="flex w-full shrink-0 items-center gap-[10px] px-[16px] py-[9px] nav:px-[22px]">
+        <header className="flex w-full shrink-0 items-center gap-[10px] px-[16px] py-2 nav:px-[22px]">
           {/*
             `shrink-0 whitespace-nowrap`, AND IT IS NOT DEFENSIVE PADDING.
 
@@ -2809,14 +2824,16 @@ export function DeckeChat({
             // does with it — reload, share, come back — finds nothing.
             onDeleted={(id) => setViewingId((cur) => (cur === id ? null : cur))}
           />
-          <button
-            type="button"
+          {/* The app's one close control (ui/CloseButton): a bare ✕ in a 44px
+              box. The negative margin puts that box `--spacing-corner` (8px)
+              from the panel's side, the same as the header's `py-2` puts it
+              from the top — so the glyph sits as far from the top as from the
+              side, as it does on every sheet. */}
+          <CloseButton
             onClick={onClose}
             aria-label="Close chat"
-            className="pointer-events-auto ml-auto flex h-[38px] w-[38px] items-center justify-center rounded-full text-icon-default motion-safe:transition-colors hover:bg-surface-secondary hover:text-icon-hover"
-          >
-            <Icon name="close" size={22} />
-          </button>
+            className="pointer-events-auto ml-auto -mr-2 nav:-mr-3.5"
+          />
         </header>
 
         {/*

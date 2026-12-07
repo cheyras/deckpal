@@ -52,14 +52,23 @@ import { IDENTITY_BACKSTOP_MS, RESOLVE_RTT_TAIL_MS } from '../deadline'
 import {
   initialIdentity,
   mergeCandidates,
+  openFamilyOf,
+  orderCandidates,
   ocrHintLabel,
   readCandidates,
-  reduceIdentity,
+  readSetIdOf,
+  reduceIdentityWith,
   resolvedIdentity,
+  rowMeter,
   toPickedMatch,
   type IdentityEvent,
   type IdentityState,
 } from '../identity'
+
+// These orderings are today's machine, HOLD_HASH_CLAIM off, pinned so they keep
+// meaning it whichever way the flag ships; the held path is
+// hold-hash-claim.test.ts.
+const reduceIdentity = reduceIdentityWith({ holdHashClaim: false })
 import { TIE_MARGIN } from '../tieGate'
 import { EMBED_TIMEOUT_MS, type EmbedEvidence } from '../vectorEvidence'
 
@@ -275,6 +284,26 @@ describe('the identity race', () => {
     // was never in flight.
     const s = run([{ type: 'phash', res: TIED }, { type: 'read', read: null }, { type: 'resolve', resolved: null }])
     assert.equal(s.phase, 'needs-you')
+  })
+
+  it('THE ROW METER IS WHAT NAMED THE CARD (2026-11-27): the picture for the ladder, the hash for the hash', () => {
+    // The owner's White Flare session read "Match 81% · dist 12" on nearly every
+    // row: the hash's distance, on cards the ladder had named. A ladder-named row
+    // now shows the picture's cosine and no distance.
+    const vectorRes = resolveRes({
+      resolvedBy: 'corroborated',
+      matches: [{ ...resolveRes().matches[0]!, distance: 12, confidence: 0.8125, similarity: 0.91 }],
+    })
+    const ladder = run([{ type: 'phash', res: TIED }, { type: 'resolve', resolved: vectorRes }])
+    assert.equal(ladder.by, 'printing')
+    assert.equal(ladder.match?.similarity, 0.91)
+    assert.deepEqual(rowMeter(ladder.match!, ladder.by), { confidence: 0.91, distance: -1, similarity: 0.91 })
+    // The printed key with no picture: no meter at all (-1), never the hash's.
+    const keyed = run([{ type: 'phash', res: TIED }, { type: 'resolve', resolved: resolveRes() }])
+    assert.deepEqual(rowMeter(keyed.match!, keyed.by), { confidence: 0, distance: -1, similarity: null })
+    // The hash named it: its own distance, as before.
+    const hashed = run([{ type: 'phash', res: CLEAR }])
+    assert.deepEqual(rowMeter(hashed.match!, hashed.by), { confidence: hashed.match!.confidence, distance: 4, similarity: null })
   })
 
   it('one answer alone is not enough — it waits', () => {
@@ -715,3 +744,29 @@ describe('the picker’s candidates', () => {
 // list's rules — see `commitGate.test.ts`. Counting phases would have meant
 // counting a stack that empties itself, and reporting zero for a screen full of
 // unanswered rows.
+
+// 2026-12-05 (WI-8, F16/F17): an open family lands named; the read set leads the picker.
+
+describe('identity — open families and the read set first', () => {
+  const base = { matched: true, confident: false, printingOpen: true, resolvedBy: 'vector', matches: [{ cardId: 'mee-004', setId: 'mee' }] }
+  it('openFamilyOf: only an unconfident, printing-open answer with matches carries a family', () => {
+    const open = { kind: 'energy-type' as const, label: 'Lightning Energy' }
+    assert.deepEqual(openFamilyOf({ ...base, open } as never), open)
+    assert.equal(openFamilyOf({ ...base, open, confident: true } as never), null)
+    assert.equal(openFamilyOf({ ...base, open, printingOpen: false } as never), null)
+    assert.equal(openFamilyOf({ ...base, open, matches: [] } as never), null)
+    assert.equal(openFamilyOf({ ...base } as never), null)
+    assert.equal(openFamilyOf(null), null)
+  })
+  it('readSetIdOf: a badge with or without its language suffix', () => {
+    assert.equal(readSetIdOf('MEE'), 'mee')
+    assert.equal(readSetIdOf('MEE EN'), 'mee')
+    assert.equal(readSetIdOf(null), null)
+    assert.equal(readSetIdOf('ZZZ'), null)
+  })
+  it('orderCandidates: the read set first, stable otherwise', () => {
+    const cs = [{ setId: 'sve', id: 1 }, { setId: 'mee', id: 2 }, { setId: 'sm1', id: 3 }, { setId: 'mee', id: 4 }]
+    assert.deepEqual(orderCandidates(cs, 'mee').map((c) => c.id), [2, 4, 1, 3])
+    assert.deepEqual(orderCandidates(cs, null).map((c) => c.id), [1, 2, 3, 4])
+  })
+})

@@ -3,7 +3,9 @@
  *
  * Two visual variants:
  *   - `underline` (default): a horizontal strip with a bottom-border indicator,
- *     used for page sections (Profile, CardDetail, DeckBuilder).
+ *     used for page sections (Profile, CardDetail, DeckBuilder). With `fill`
+ *     the tabs share the strip's width — for a strip that heads a panel, as
+ *     CardDetail's does.
  *   - `pill`: a rounded segmented control, used for mode toggles (Insights).
  *     Supports `size: 'sm'` for compact/muted toggles (currency picker) and
  *     `size: 'md'` (default) for primary toggles.
@@ -13,6 +15,7 @@
  */
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { useScrollEdge } from '../../lib/useScrollEdge'
 
 export interface TabItem {
   key: string
@@ -30,6 +33,13 @@ export interface TabsProps {
   value: string
   onChange?: (key: string) => void
   className?: string
+  /**
+   * Underline variant only — share the strip's width equally between the tabs
+   * instead of packing them at the start. For a strip that HEADS a panel (the
+   * card detail's Card | Price | TCG), where the tabs are the panel's top edge
+   * rather than a row of links floating above it.
+   */
+  fill?: boolean
 }
 
 export function Tabs({
@@ -39,17 +49,23 @@ export function Tabs({
   value,
   onChange,
   className,
+  fill = false,
 }: TabsProps) {
+  // A strip wider than the screen (Profile's seven tabs at 390px) used to end
+  // in a tab cut in half at the glass. It fades out under its edge instead,
+  // the way /design's tab row does — and only once there is more to scroll to.
+  const edge = useScrollEdge({ axis: 'x' })
   if (variant === 'pill') {
     const containerCls =
       size === 'sm'
-        ? 'inline-flex rounded-full bg-surface-tertiary p-[3px]'
-        : 'inline-flex rounded-full bg-surface-secondary p-[4px]'
+        ? 'inline-flex rounded-full bg-surface-tertiary p-0.5'
+        : 'inline-flex rounded-full bg-surface-secondary p-1'
 
     const itemBase =
       size === 'sm'
-        ? 'h-[28px] rounded-full px-[12px] text-[12px] font-bold'
-        : 'h-[36px] rounded-full px-[20px] text-[14px] font-semibold'
+        ? // 28px, so it takes a 44px box under a thumb (`touch-hit`).
+          'touch-hit h-[28px] rounded-full px-3 text-[12px] font-bold'
+        : 'h-[36px] rounded-full px-5 text-[14px] font-semibold'
 
     return (
       <div className={`${containerCls}${className ? ` ${className}` : ''}`}>
@@ -73,11 +89,12 @@ export function Tabs({
   // underline variant
   return (
     <div
-      className={`scroll-x flex gap-[6px] border-b border-divider-subtle${className ? ` ${className}` : ''}`}
+      ref={edge}
+      className={`scroll-x scroll-edge-x flex gap-1.5 border-b border-divider-subtle${className ? ` ${className}` : ''}`}
     >
       {items.map((item) => {
         const active = item.key === value
-        const cls = `shrink-0 whitespace-nowrap border-b-2 px-[12px] py-[10px] text-[14px] ${
+        const cls = `${fill ? 'flex-1 text-center' : 'shrink-0'} whitespace-nowrap border-b-2 px-3 py-2.5 text-[14px] ${
           active
             ? 'border-action-primary font-semibold text-text-primary'
             : 'border-transparent font-medium text-text-muted hover:text-text-body'

@@ -34,18 +34,68 @@
 // because two rows of one card can be two different printings and there is
 // nothing to fold about those.
 import { api } from '../../lib/api'
-import { foldCommitLines } from './feed'
+import { commitIdempotencyKey } from '../../lib/commitKey'
+import { commitCounts, foldCommitLines } from './feed'
+import { soleDecidingPrinting } from './printing'
 import type { FeedEntry } from './types'
 
 export interface CommitResult {
+  /** Lines (distinct printings) the server applied. */
   applied: number
+  /** Cards (copies) written: what the toast says. */
+  cards: number
+  /** Every line sent was applied, so `cards` is exact. */
+  complete: boolean
   /** Rows that could not commit: no confident cardId (never corrected via
    *  "wrong card?"), or a variant lookup that failed. Named, never silently
    *  dropped — the other rows in the batch still belong to the reader. */
   unresolved: { id: string; name: string }[]
 }
 
-export async function commitFeed(entries: FeedEntry[]): Promise<CommitResult> {
+/**
+ * ONE WRITE, fixed before it is sent: the folded lines, the rows they came
+ * from, and the attempt id its key is made of (lib/commitKey.ts).
+ *
+ * WHY IT IS KEPT, not rebuilt from the list on a retry (review of PR #396):
+ * if the answer to a write is lost after the server committed it and the reader
+ * edits the list before pressing Add again, a write rebuilt from the edited list
+ * hashes to a new key and the first batch is applied twice. So a write whose
+ * outcome is unknown is re-sent EXACTLY as it was, same lines, same key, until
+ * a definite answer comes back — and only its own rows leave the list.
+ */
+export interface PlannedCommit {
+  attempt: string
+  items: { variantId: number; delta: number }[]
+  /** The rows the lines were made from. */
+  rowIds: string[]
+  unresolved: { id: string; name: string }[]
+}
+
+/** Send a planned write. Safe to call again with the same plan after an
+ *  ambiguous failure: the same key makes the server replay it, never re-apply. */
+export async function writeCommit(plan: PlannedCommit): Promise<CommitResult> {
+  if (!plan.items.length) return { applied: 0, cards: 0, complete: true, unresolved: plan.unresolved }
+  const res = await api.collectionBatch(plan.items, {
+    source: 'deckpal-web',
+    note: 'Card scan',
+    // ONE KEY PER ATTEMPT (lib/commitKey.ts says why the content alone was
+    // wrong): a re-send of this plan replays it, a fresh press of Add on the
+    // same contents is a fresh write.
+    idempotencyKey: commitIdempotencyKey('scan', plan.attempt, plan.items),
+  })
+  // "ADDED N CARDS" COUNTS CARDS (2026-12-05, F09/F29): the sum of the
+  // copies written, which is what the Add button counted. `applied` is the
+  // server's count of LINES (one per printing after folding), so three copies
+  // of one card read "Added 8" after "Add 10". When fewer lines were applied
+  // than sent, the number of cards is not known; `complete` says so.
+  return { ...commitCounts(plan.items, res.applied), unresolved: plan.unresolved }
+}
+
+/**
+ * Resolve every row to a printing and fold the lines (no write). `attempt`:
+ * a fresh lib/commitKey.ts newCommitAttempt() per press of Add.
+ */
+export async function planCommit(entries: FeedEntry[], attempt: string): Promise<PlannedCommit> {
   const unresolved: { id: string; name: string }[] = []
   const commitable = entries.filter((e): e is FeedEntry & { cardId: string } => {
     if (e.cardId !== null) return true
@@ -63,9 +113,10 @@ export async function commitFeed(entries: FeedEntry[]): Promise<CommitResult> {
     commitable.map(async (e) => {
       if (e.variantId != null) return { entry: e, variantId: e.variantId }
       try {
+        // Only when there is exactly one printing to take (printing.ts): a
+        // row with several and no pick is reported, never sent as the primary.
         const card = await api.card(e.cardId)
-        const primary = card.variants.find((v) => v.isPrimary) ?? card.variants[0]
-        return { entry: e, variantId: primary?.variantId ?? null }
+        return { entry: e, variantId: soleDecidingPrinting(card.variants)?.variantId ?? null }
       } catch {
         return { entry: e, variantId: null }
       }
@@ -86,17 +137,6 @@ export async function commitFeed(entries: FeedEntry[]): Promise<CommitResult> {
   // a card, and what makes the idempotency key below describe the same shape the
   // server fingerprints.
   const items = foldCommitLines(lines)
-
-  if (!items.length) return { applied: 0, unresolved }
-
-  const res = await api.collectionBatch(items, {
-    source: 'deckpal-web',
-    note: 'Card scan',
-    // Keyed on the RESOLVED items (variant × delta), same as ripCommit.ts:
-    // idempotent across a retry of a half-succeeded batch, and a correction
-    // made after a first commit (a printing fixed via "wrong card?" and
-    // committed again) is a genuinely different key, not swallowed as a dup.
-    idempotencyKey: `scan-${items.map((i) => `${i.variantId}x${i.delta}`).sort().join(',')}`.slice(0, 200),
-  })
-  return { applied: res.applied, unresolved }
+  const unresolvedIds = new Set(unresolved.map((u) => u.id))
+  return { attempt, items, rowIds: entries.map((e) => e.id).filter((id) => !unresolvedIds.has(id)), unresolved }
 }

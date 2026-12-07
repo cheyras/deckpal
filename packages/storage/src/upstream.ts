@@ -69,6 +69,10 @@ import { lookup } from 'node:dns/promises';
  * silently go back and fetch more. It answers with the placeholder and
  * `host '<x>' is not an allow-listed image upstream` instead.
  *
+ * Self-sourced card art (`self-source.ts`) is fetched under its own `SELF_SOURCE_POLICY`, is
+ * always re-encoded before it is stored, and is deliberately not on this list, so a recorded
+ * self-sourced URL is never refetched and stored raw by the default path.
+ *
  * Approving a new source is therefore a deliberate act: add the host above,
  * with the same one-line justification the two entries carry, plus a
  * DECISIONS.md entry recording who approved it and on what licensing basis.
@@ -126,8 +130,14 @@ export const IMAGE_SOURCE_POLICY: UpstreamPolicy = {
  * into `%NN`, so a class that allowed `%` would allow `%00` and `%20` straight
  * back in. Same rule, same reason, as `parseImagePath` — decode first, validate
  * after.
+ *
+ * Two exceptions, for the two card numbers TCGdex keys with punctuation
+ * (`paths.ts` `cardSourceUrl`): `!`, which has no meaning in a path, and the one
+ * literal escape `%3F` (TCGdex's spelling of the `?` card's local id, sent as
+ * `%253F`). Only that exact escape is allowed, never `%` on its own, so `%00`,
+ * `%20` and a further `%25` layer are still refused.
  */
-const UPSTREAM_PATH = /^\/[A-Za-z0-9._~/-]*$/;
+const UPSTREAM_PATH = /^\/(?:[A-Za-z0-9._~!/-]|%3F)*$/;
 /** Empty, or a query of the same shape. Neither upstream uses one today. */
 const UPSTREAM_QUERY = /^[A-Za-z0-9._~&=/-]*$/;
 

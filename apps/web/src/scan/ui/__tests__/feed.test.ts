@@ -32,7 +32,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import type { ScanMatch } from '../../../lib/api'
-import { addArrival, feedTotals, foldCommitLines, isUnresolved, resolveRow } from '../feed'
+import { addArrival, feedTotals, foldCommitLines, isUnresolved, repeatedLabel, resolveRow, restoreRow, runningOwned, takeRow } from '../feed'
 import { initialIdentity, reduceIdentity } from '../identity'
 import type { FeedEntry } from '../types'
 
@@ -147,6 +147,19 @@ describe('a capture arriving in the list', () => {
     const before = [MURKROW]
     addArrival(before, entry({ id: 'cap-9', cardId: 'sv10-161' }))
     assert.equal(before.length, 1)
+  })
+
+  it('a slow first card that settles after a fast second one still goes in in SCAN order', () => {
+    // 2026-11-27 (design §4.4): rows arrive in settle order, the list is in
+    // shutter order, so the newest-first bin shows the second card on top and
+    // the slow one's courier homes BELOW it.
+    const first = entry({ id: 'cap-1', cardId: 'sv10-161', capturedAt: 1_000 })
+    const second = entry({ id: 'cap-2', cardId: 'sv10-057', capturedAt: 2_000 })
+    const feed = addArrival(addArrival([], second), first)
+    assert.deepEqual(feed.map((e) => e.id), ['cap-1', 'cap-2'])
+    // Equal shutter times keep arrival order.
+    const tie = addArrival(feed, entry({ id: 'cap-3', capturedAt: 2_000 }))
+    assert.deepEqual(tie.map((e) => e.id), ['cap-1', 'cap-2', 'cap-3'])
   })
 })
 
@@ -268,17 +281,90 @@ describe('the running total', () => {
       entry({ id: 'cap-2', cardId: 'sv10-161' }),
       entry({ id: 'cap-3', cardId: 'sv10-161', quantity: 4 }),
     ]
-    assert.deepEqual(feedTotals(rows), { cards: 6, unique: 1 })
+    assert.deepEqual(feedTotals(rows), { cards: 6, unique: 1, repeated: [{ name: 'Card sv10-161', copies: 6 }] })
   })
 
   it('counts every unnamed row as its own unknown', () => {
     // They are four different unanswered questions. Collapsing them in the count
     // would tell the reader they scanned one thing.
-    assert.deepEqual(feedTotals([NEEDS_YOU, NEEDS_YOU_2, entry({ id: 'cap-9' })]), { cards: 3, unique: 3 })
+    assert.deepEqual(feedTotals([NEEDS_YOU, NEEDS_YOU_2, entry({ id: 'cap-9' })]), { cards: 3, unique: 3, repeated: [] })
   })
 
   it('is zero on an empty list', () => {
-    assert.deepEqual(feedTotals([]), { cards: 0, unique: 0 })
+    assert.deepEqual(feedTotals([]), { cards: 0, unique: 0, repeated: [] })
+  })
+})
+
+describe('the chip names the repeat (owner session 2026-11-27, pin 7)', () => {
+  // "9 cards · 8 unique" — "What does eight unique… Do I have 2 of the same
+  // card? Oh, yes, I have 2 Durants." The chip says which card instead.
+  const durant = (id: string, quantity = 1) => entry({ id, cardId: 'sv10.5w-061', name: 'Durant', quantity })
+  const herdier = (id: string) => entry({ id, cardId: 'sv10.5w-075', name: 'Herdier' })
+  const other = (id: string, n: string) => entry({ id, cardId: `sv10.5w-${n}`, name: `Card ${n}` })
+
+  it('says nothing more than the count when no card is there twice', () => {
+    assert.equal(repeatedLabel(feedTotals([durant('a'), herdier('b')])), null)
+  })
+
+  it('names the one card there more than once', () => {
+    assert.equal(repeatedLabel(feedTotals([durant('a'), herdier('b'), other('c', '031'), durant('d')])), '2× Durant')
+  })
+
+  it('counts copies by quantity, across rows', () => {
+    assert.equal(repeatedLabel(feedTotals([durant('a', 2), durant('b')])), '3× Durant')
+  })
+
+  it('names two, most copies first', () => {
+    assert.equal(repeatedLabel(feedTotals([herdier('a'), herdier('b'), durant('c'), durant('d'), durant('e')])), '3× Durant, 2× Herdier')
+  })
+
+  it('counts the extra copies once more than two cards repeat', () => {
+    const rows = [herdier('a'), herdier('b'), durant('c'), durant('d'), other('e', '031'), other('f', '031'), other('g', '031')]
+    assert.equal(repeatedLabel(feedTotals(rows)), '4 duplicates')
+  })
+
+  it('never calls two unnamed captures copies of each other', () => {
+    assert.equal(repeatedLabel(feedTotals([NEEDS_YOU, NEEDS_YOU_2])), null)
+  })
+})
+
+// ── the removal rule (owner session 2026-11-27) ─────────────────────────────
+
+describe('a removed row can be put back', () => {
+  const rows = () => [entry({ id: 'a', cardId: 'x' }), entry({ id: 'b', cardId: 'y' }), entry({ id: 'c', cardId: 'z' })]
+
+  it('takes exactly the row asked for, and says where it was in scan order', () => {
+    const { feed, removed } = takeRow(rows(), 'b')
+    assert.deepEqual(feed.map((e) => e.id), ['a', 'c'])
+    assert.equal(removed?.row.id, 'b')
+    assert.equal(removed?.index, 1)
+  })
+
+  it('is a no-op for a row already gone — the same array back', () => {
+    const before = rows()
+    const { feed, removed } = takeRow(before, 'gone')
+    assert.equal(feed, before)
+    assert.equal(removed, null)
+  })
+
+  it('UNDO PUTS IT BACK IN ITS OWN PLACE, exactly as it was', () => {
+    const start = rows().map((e) => (e.id === 'b' ? { ...e, quantity: 3, variantId: 9, printingPicked: true } : e))
+    const { feed, removed } = takeRow(start, 'b')
+    const back = restoreRow(feed, removed!)
+    assert.deepEqual(back.map((e) => e.id), ['a', 'b', 'c'])
+    assert.equal(back[1], start[1], 'the same row object: quantity, printing and capture intact')
+  })
+
+  it('clamps the place to the list as it is now', () => {
+    const { feed: one, removed: c } = takeRow(rows(), 'c')
+    const { feed: two } = takeRow(one, 'b')
+    assert.deepEqual(restoreRow(two, c!).map((e) => e.id), ['a', 'c'])
+  })
+
+  it('a second Undo cannot make two of it', () => {
+    const { feed, removed } = takeRow(rows(), 'a')
+    const once = restoreRow(feed, removed!)
+    assert.equal(restoreRow(once, removed!), once)
   })
 })
 
@@ -345,5 +431,58 @@ describe('folding the rows back together for the write', () => {
 
   it('folds nothing to nothing', () => {
     assert.deepEqual(foldCommitLines([]), [])
+  })
+})
+
+describe('runningOwned: copies of one printing count up in scan order (owner session 2026-11-26)', () => {
+  const v = (variantId: number, ownedQuantity: number) => ({ variantId, ownedQuantity }) as unknown as FeedEntry['variants'][number]
+  const oricorio = (id: string, over: Partial<FeedEntry> = {}) =>
+    entry({ id, cardId: 'me02-018', variantId: 501, variants: [v(501, 0), v(502, 4)], ...over })
+
+  it('three copies say 0 -> 1, 1 -> 2, 2 -> 3, not 0 -> 1 three times', () => {
+    const m = runningOwned([oricorio('a'), oricorio('b'), oricorio('c')])
+    assert.deepEqual(
+      ['a', 'b', 'c'].map((id) => [m.get(id)!.before, m.get(id)!.after, m.get(id)!.copy, m.get(id)!.copies]),
+      [
+        [0, 1, 1, 3],
+        [1, 2, 2, 3],
+        [2, 3, 3, 3],
+      ],
+    )
+  })
+
+  it('starts from what the collection already holds, and a quantity of 2 counts as 2', () => {
+    const m = runningOwned([oricorio('a', { variantId: 502, quantity: 2 }), oricorio('b', { variantId: 502 })])
+    assert.deepEqual([m.get('a')!.before, m.get('a')!.after, m.get('b')!.before, m.get('b')!.after], [4, 6, 6, 7])
+  })
+
+  it('different printings of one card count separately', () => {
+    const m = runningOwned([oricorio('a'), oricorio('b', { variantId: 502 }), oricorio('c')])
+    assert.deepEqual([m.get('a')!.after, m.get('b')!.before, m.get('c')!.before], [1, 4, 1])
+  })
+
+  it('a discarded (removed), zeroed or unprinted row drops out and the later copies count down', () => {
+    const m = runningOwned([oricorio('a', { quantity: 0 }), oricorio('b', { variantId: null }), oricorio('c')])
+    assert.equal(m.has('a'), false)
+    assert.equal(m.has('b'), false)
+    assert.deepEqual([m.get('c')!.before, m.get('c')!.copy, m.get('c')!.copies], [0, 1, 1])
+  })
+})
+
+// 2026-12-05 (WI-8, F17): an OPEN row is named, so it needs a printing, not an identity.
+import { needsIdentity, needsPrinting, unresolvedCount } from '../feed'
+describe('feed — an open family row counts once, as a printing to pick', () => {
+  const openRow = { cardId: null, open: { kind: 'energy-type' as const, label: 'Lightning Energy' } }
+  const unknownRow = { cardId: null, open: null }
+  it('needs no identity, but needs a printing', () => {
+    assert.equal(needsIdentity(openRow), false)
+    assert.equal(needsPrinting(openRow as never), true)
+  })
+  it('an unidentified row needs an identity and is not a printing question', () => {
+    assert.equal(needsIdentity(unknownRow), true)
+    assert.equal(needsPrinting(unknownRow as never), false)
+  })
+  it('unresolvedCount skips open rows', () => {
+    assert.equal(unresolvedCount([openRow, unknownRow, { cardId: 'mee-004' }]), 1)
   })
 })

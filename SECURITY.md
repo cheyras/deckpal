@@ -47,7 +47,10 @@ tab character, `/\t/evil.example`, survived a hand-written prefix-check
 blocklist, since the WHATWG URL parser's own tab-stripping turns it into a
 cross-origin redirect after a real sign-in). It returns the parsed
 `pathname + search + hash`, never the raw string, so nothing downstream can
-diverge from what was validated.
+diverge from what was validated. It also refuses the sign-in surfaces themselves
+(`/auth`, `/auth/reset`, `/signed-out`, judged on the resolved pathname;
+2026-12-05): `/signed-out` clears any session it finds, so a link to
+`/auth?next=/signed-out` used to sign a visitor in and straight back out.
 
 **Authorization:** Row-Level Security (RLS) policies on every table. Catalog
 data is world-readable. Per-user data (collection, decks, lists, battle logs)
@@ -446,7 +449,7 @@ address.
 bounded deck input. The live chat request's current turn is capped at 240,000
 characters in addition to the SEC-04 history window.
 
-**Triage sends Anthropic a clipped copy of the reader's message.** Before Deck-E answers, Claude Haiku 5.5 classifies each new reader message through the Vercel AI Gateway (`apps/api/src/decke/triage.ts`). That is the same provider that writes the reply. It receives:
+**Triage sends Anthropic a clipped copy of the reader's message.** Before Deck-E answers, Claude Haiku 5.5 classifies each new reader message (`apps/api/src/decke/triage.ts`), on Anthropic's API directly when `ANTHROPIC_API_KEY` is set and otherwise, or on a credit refusal, through the Vercel AI Gateway (`apps/api/src/decke/aiRoute.ts`). That is the same provider that writes the reply. It receives:
 - the reader's latest message, clipped to 2,000 characters (its opening and its end);
 - Deck-E's previous reply (last 800 characters);
 - the page path;
@@ -571,7 +574,11 @@ Two outbound paths were hardened on 2026-08-27 (GitHub issue #96, six critical
   than from the URL we were handed, so the scheme, host and port of the socket
   we open are never derived from the input; only the path survives, and it is
   checked after one decode against the same `[A-Za-z0-9.-]` id space
-  `parseImagePath` allows.
+  `parseImagePath` allows. Two exceptions exist since 2026-11-28, for the only
+  two card numbers TCGdex keys with punctuation (the Unown `!` and `?`): `!`,
+  and the one literal escape `%3F` (TCGdex's spelling of the `?` card, sent as
+  `%253F`). `%` on its own is still refused, so `%00`, `%20` and further escape
+  layers are too.
   The pre-existing content checks (image content-type, magic-byte sniff,
   non-empty, under 8 MB) are unchanged and remain complementary: they catch a
   bad *body* from a good host, the allow-list catches a bad *host*.
@@ -966,6 +973,16 @@ Oversized bodies are surfaced as a proper `413 payload_too_large` JSON error
 body-parser error used to produce — the same translation `scan/router.ts`
 already did by hand for its own raw-body parser, now done once for every
 `express.json()`-guarded route.
+
+The parser's other refusals are translated the same way (2026-12-05): a body
+that is not valid JSON is `400 bad_request`, not the `500` it used to be, and an
+unsupported charset or Content-Encoding is `415 unsupported_media_type`. The
+parser's own message quotes the offending input and is never sent back. The
+hosted MCP endpoint (`apps/mcp/src/cloud.ts`) has its own 1 MB parser and
+answers its refusals in JSON as well: `400` with the JSON-RPC parse error
+(`-32700`) for a body that is not JSON, `413 payload_too_large` over the limit.
+Before that it fell through to express's HTML error page, which outside
+production prints a stack trace to an unauthenticated caller.
 
 **Verified:** `apps/api/src/__tests__/bodyLimits.test.ts` sends real HTTP
 requests at each boundary (just under / just over each limit) and asserts the
@@ -1493,7 +1510,11 @@ select revoked policy; legitimate reserved and bounded nested work use frozen
 snapshots. Since migration 081 charges are metered, not flat: each paid reply
 holds whole credits before provider work, settles at the Gateway-reported cost
 plus markup (an operation with no reported cost is not charged), and returns the
-unused hold in the same transaction. A reply that costs more than the wallet
+unused hold in the same transaction. An Anthropic call served directly on
+`ANTHROPIC_API_KEY` reports no dollar cost, so `aiRoute.ts` prices Anthropic's
+token report at the Gateway's published per-token rates; the operation row and
+the credits are the same on either road, and `decke_ai_operation.route` (092)
+records which road it was. A reply that costs more than the wallet
 holds still finishes, and DeckPal's overage buffer covers the difference rather
 than recording debt. Idempotent recovery of stale reservations, nonnegative
 spendable balances, debt repayment and Stripe reconciliation remain unchanged.

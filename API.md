@@ -55,7 +55,10 @@ omit the host.
   (the source's observation time, not fetch time). Sources: `tcgcsv` (TCGplayer
   bulk, USD), `tcgdex-cardmarket` (Cardmarket, EUR), `tcgdex-tcgplayer`.
 - **Images.** The API returns image **paths**, never bytes. Card images resolve to
-  `/deckpal/images/en/{serie}/{set}/{localId}/{low|high}.webp`. Self-host serves that
+  `/deckpal/images/en/{serie}/{set}/{localId}/{low|high}.webp`, except that the two
+  local ids no path segment can carry are spelled out: the Unown `!` (`exu-!`) is
+  `…/exu/exclamation/…` and the Unown `?` (`exu-%3F`) is `…/exu/question/…`. Card ids
+  and `number` are unchanged. Self-host serves that
   path from `apps/images` on 3701 (behind nginx at the same base); on cloud it is a
   serverless function that fills the object store on demand and `302`s to the public
   object URL. **Since 2026-08-26 the SPA does not request that path first on cloud** —
@@ -65,8 +68,12 @@ omit the host.
   changed is only which URL the browser ends up fetching. A card the image tier
   cannot source answers a ~1 KB placeholder WebP with `200` and `X-Placeholder: 1` —
   **a valid image, not an error**, so a client cannot detect it via `onError`.
-  Set chrome (`logoUrl`, `symbolUrl`, `backgroundUrl`) are stored upstream URLs and
-  may be `null`.
+  Set chrome (`logoUrl`, `symbolUrl`, `backgroundUrl`) are upstream URLs and may be
+  `null`. `logoUrl` and `symbolUrl` are the URL the image tier fills that image
+  from: the catalog's stored URL, else the approved set-image crosswalk's
+  (`setChromeUrl`, 2026-11-27), so non-null means the tier can source it. Clients
+  load set imagery from `/deckpal/images/sets/<setId>/{logo,symbol}.webp`, never
+  from these URLs.
 - **PDF routes.** `GET /decks/:id/pdf`, `GET /lists/:id/pdf`, and
   `GET /sets/:setId/checklist.pdf` stream `application/pdf` with a
   `Content-Disposition: attachment` filename. They are mounted at the `/deckpal/api`
@@ -153,7 +160,8 @@ omit the host.
   100kb for every other route. `/register` and `/token` keep their own 16kb
   parsers. Limits measure bytes on the wire, not characters; the text-heavy
   routes leave room for ASCII-escaped JSON as well as raw UTF-8. Oversized
-  bodies receive `413 payload_too_large`. See `SECURITY.md` → Body-size limits.
+  bodies receive `413 payload_too_large`; a body that is not valid JSON
+  receives `400 bad_request`. See `SECURITY.md` → Body-size limits.
 - **Caching.** `/series`, `/series/:seriesSlug`, `/sets/:setId` and
   `/cards/:cardId` embed ownership for a signed-in caller, so the same URL
   answers differently by identity. Anonymous requests get
@@ -211,6 +219,11 @@ DB liveness + latest run per sync job. Never cached.
                "sourceStamp": "2026-07-24T20:11:00+0000" } ] }
 ```
 `503 { "status": "degraded", "db": "down", "error": … }` if the DB is unreachable.
+Configuration reports ride alongside (B11). Among them, added 2026-11-27:
+`"aiRoute": "anthropic-direct" | "gateway-only" | "gateway-only-malformed-key"`
+— which road Anthropic models take (`apps/api/src/decke/aiRoute.ts`; never the
+key) — and `deckeModels.priceDrift`, present only when the AI Gateway's price for
+a directly-served Anthropic model no longer matches the direct road's rate table.
 
 ## GET /deckpal/api/playbooks
 Added 2026-10-14. Public (no auth) and cacheable (`Cache-Control: public, max-age=300`). The agent playbooks: DeckPal's
@@ -456,8 +469,8 @@ The 12-filter advanced search. AND across fields, OR within a multi-value field.
 | `weakness` / `resistance` | repeatable | energy type |
 | `retreat` | repeatable int | 0–5 |
 | `hp` | repeatable int (exact) | plus `hpMin` / `hpMax` range |
-| `attack` | free text | matches attack name/effect |
-| `ability` | free text | matches ability name/effect |
+| `attack` | free text | matches attack name/effect; Energy symbols and type words match each other in the effect (`Fire Energy` finds `{R} Energy` and vice versa) |
+| `ability` | free text | matches ability name/effect; Energy symbols and type words match each other in the effect (`Fire Energy` finds `{R} Energy` and vice versa) |
 | `artist` | repeatable | 413 values |
 | `q` | free text | card name or number (accent-insensitive) |
 | `legal` | `standard`\|`expanded`\|`glc`\|`unlimited` | only cards in that format's card pool: the deck validator's pool rule (legal mark, set allowance, basic Energy, or a fingerprint-identical legal reprint) run in SQL from `formats.json`. Bans and GLC's rule-box/ACE SPEC/carve-out rules are not applied. The response adds `"legal": { "format", "rule" }`, `rule` being the validator's sentence (null for `unlimited`). Anything else is `400`. |
@@ -1352,7 +1365,9 @@ Paste a decklist and create a new deck from it. Body `{ "text" (required, ≤200
 "writeSource"? (writer attribution, since `source` is taken), "formatCode"|
 "format"?, "glcType"?, "name"? (default "Imported Deck"), "dryRun"? }`. Mass Entry set codes
 (a third namespace — TCGplayer abbrevs) are resolved by name only. Same print on
-two lines is summed (clamped to 60). A non-dry-run import with ANY unresolved line
+two lines is summed (clamped to 60). More than 120 card lines is a `400` before any
+line is resolved, and a line whose count is 0 is reported as an unparseable line
+rather than read as a card. A non-dry-run import with ANY unresolved line
 writes nothing and returns `400` naming those lines (2026-09-29: they used to be
 dropped silently); the dry run below still reports them for the dialog to fix or
 remove; the web dialog removes the lines the reader chose to skip before it
@@ -1419,10 +1434,13 @@ omit for a random seed, which is returned). Returns:
   "hand":  [ { "cardId": "…", "name": "…", "number": "…", "category": "Pokemon",
                "isBasicPokemon": true, "image": "…" } ],
   "prizes": [ …same shape… ],
+  "keepable": true,
   "note": "Keepable opening hand (contains a Basic Pokémon)." }
 ```
 `opponentDraws` = this player's mulligan count (the opponent may draw one card per
-extra mulligan). `mulliganChancePct` is the hypergeometric probability of a
+extra mulligan). `keepable` is false when the hand shown has no Basic Pokémon — the
+deck has none, or the 8-mulligan cap ran out — and `note` then says so instead of
+reporting a keepable hand. `mulliganChancePct` is the hypergeometric probability of a
 mulligan for this deck's basic count.
 
 ### GET /deckpal/api/decks/:id/pricing
@@ -2052,8 +2070,8 @@ the embedding matcher existed: same keys, no `similarity` field on a match,
 same ordering.
 
 Response: `{ "matched", "confident", "resolvedBy":
-"badge+number"|"number+denominator"|"name+number"|"family-text"|"vector"|"corroborated"|"prior-only",
-"printingOpen"?: true, "matches": [...same card shape as /scan...] }`. Contract deviations from
+"badge+number"|"badge+picture"|"number+denominator"|"name+number"|"family-text"|"vector"|"corroborated"|"badge-set"|"prior-only",
+"printingOpen"?: true, "open"?: { "kind", "label" }, "matches": [...same card shape as /scan...] }`. Contract deviations from
 /scan: `distance`/`confidence` are `number|null` (a card resolved by its
 printed key was never nominated by phash — null means "no phash opinion",
 where 0 would claim an identical hash); a `similarity` field (`number|null`)
@@ -2120,6 +2138,33 @@ choices: the list is what it would have been, and they fill the slots left
 under 25, so a card's own same-picture printings always stay selectable.
 `printingOpen` is absent whenever the guard did not fire, so those responses
 are byte-identical to before it.
+
+**Energies and same-picture families (2026-12-05).** Four changes to the
+ladder; with `SCAN_EMBED_MATCH` off only the first applies.
+- **A bare number needs the picture.** A set code with a number and NO
+  denominator (`MEE` + `004`) is honoured only for a set that prints no
+  denominator, and it is confident only when the picture agrees: the vector's
+  top-1 is the card or shares its picture; or is a basic energy of the same type
+  with no one-digit-different number of that type in the set; or is within the
+  margin of the top-1. With no image index at all, a phash within the confident
+  bar may vouch, never for an energy. Otherwise the answer is unconfident with
+  the read card first.
+- **`"badge+picture"`** (a printed key): a set code with no number, and a picture
+  sure (`groupVerdict`: decisive for the group against everything outside it)
+  of one same-picture group with exactly one member in that set, names that
+  member.
+- **`"badge-set"`**: a set code with no number and no sure picture lists that
+  set's cards: those the picture or the hash nominated, or the whole set when it
+  has at most 30 cards. Unconfident, never auto-added. It does not apply when
+  the picture is decisive on a card of ANOTHER set (a misread code).
+- **`"open"`**: `{ "kind": "energy-type"|"same-art", "label" }`, present only on
+  a `printingOpen` answer. The picture is sure of a FAMILY (one picture, or one
+  basic-energy type) but not of the printing, so the card is named at family
+  level ("Lightning Energy") and the reader picks the printing. Its `matches`
+  are every printing of the family: the read set's first, then the picture's,
+  then the type's, then newest first. A `"vector"` answer that is not decisive
+  can carry `open` when its whole showable list is one family. Absent when an
+  unindexed namesake could be the card.
 
 Note: `setCode` here is the code PRINTED on 2023+ cards (SVI, DRI, ...) — a
 different namespace from PTCGL codes (`PR-SV` vs `SVP`), see
@@ -2607,7 +2652,9 @@ writes answer `501 storage_unavailable`.
 - `POST /`: `{ png, meta }` — `png` is a base64 PNG and `meta` an object,
   together at most 3 MB decoded (the route's parser accepts 4200 KB on the
   wire). Stores `<id>.png` and `<id>.json`, where the id is the capture time in
-  epoch milliseconds → `{ ok: true, id }`.
+  epoch milliseconds → `{ ok: true, id }`. One record type carries no image:
+  `meta.type: "tick-trace"` (the scanner's per-tick policy trace) may send
+  `png` empty or omit it, and only `<id>.json` is stored.
 - `POST /:id/comment`: `{ comment }` (at most 4 KB) → `{ ok, id, comment,
   updatedAt }`. Re-posting edits the comment; `404` if the flag doesn't exist.
 - `GET /`: `{ flags: [{ id, files, size, uploadedAt, comment, label }] }`,

@@ -300,3 +300,25 @@ test('a tiny set can be accepted on its own size, a big one cannot on three coin
   assert.ok('groupId' in acceptGroup([scored(1, 2, 2)], 2));
   assert.deepEqual(acceptGroup([scored(1, 3, 3)], 300), { rejected: 'weak-agreement' });
 });
+
+test('the hand-matched groups are whole TCGplayer group ids, one per set', async () => {
+  const { KNOWN_SET_GROUPS } = await import('../linkMatch.js');
+  for (const [set, group] of Object.entries(KNOWN_SET_GROUPS)) {
+    assert.ok(Number.isSafeInteger(group) && group > 0, `${set} -> ${group}`);
+  }
+  assert.equal(KNOWN_SET_GROUPS['2024sv'], 24163);
+});
+
+test('the catalog import keeps a hand-matched group instead of resetting it to upstream', async () => {
+  const { catalogSetGroup } = await import('../linkMatch.js');
+  // Upstream gives these sets no group; the import used to write that null every week.
+  assert.equal(catalogSetGroup('cel25cc', null), 2931);
+  assert.equal(catalogSetGroup('exu', null), 1398);
+  assert.equal(catalogSetGroup('mfb', null), 23330);
+  // A known group wins over upstream's, as it does in the link pass.
+  assert.equal(catalogSetGroup('tk-dp-m', 9999), 1541);
+  // Every other set keeps exactly what upstream (or the release overlay) says.
+  assert.equal(catalogSetGroup('sv01', 22873), 22873);
+  assert.equal(catalogSetGroup('sv01', null), null);
+  assert.equal(catalogSetGroup('constructor', null), null);
+});

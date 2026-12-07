@@ -24,7 +24,7 @@
 // `denominator` and `setCode` may not. Whatever consumes this must treat the
 // name as evidence and the other three as claims.
 
-import { PRINTED_DENOMINATOR } from './codes'
+import { PRINTED_DENOMINATOR, PRINTED_SETS } from './codes'
 
 /** What one OCR pass hands the extractor: the recogniser's lines, in reading
  *  order, already cropped to one ROI. Text only — with the crop already reduced
@@ -45,12 +45,30 @@ export interface OcrFields {
   /** A code from the closed 29-set vocabulary, cross-checked against the
    *  denominator. Null unless both gates pass. */
   setCode: string | null
+  /**
+   * The badge AS READ, when this side could not resolve it but did read a
+   * number and denominator beside it: the letters left of the number (`PL` off
+   * `PL018/094`). Sent to the server as `setCode`, whose matcher scans windows
+   * one glyph longer or shorter than a code (printedSetCode.ts) and rejects on
+   * the denominator; this side's window is exactly the code's length, so a
+   * badge that lost a glyph (`PFL` read `PL`, 2026-11-25) was thrown away.
+   * Absent otherwise.
+   */
+  badgeText?: string
+  /**
+   * The number was read BARE: a set that prints no denominator (`MEE EN 004`,
+   * `SVP EN 101`), its exact code glued to three digits (`readBareNumber`).
+   * `denominator` is null and `setCode` is that code. The server believes it
+   * only with the picture's agreement (2026-12-05). Absent otherwise.
+   */
+  numberBare?: true
 }
 
 // ─────────────────────────────────────────────────────────────── distances ──
 
-/** Plain Levenshtein. Called with two ≤5-character strings per window, so the
- *  quadratic is 25 cells and the loop below is not worth optimising. */
+/** Plain Levenshtein. Called with two ≤5-character strings per badge window
+ *  and two ≤12-character ones per evolution-line window (`isEvolutionLine`), so
+ *  the quadratic is at most 144 cells and the loop below is not worth optimising. */
 export function levenshtein(a: string, b: string): number {
   if (a === b) return 0
   if (!a.length) return b.length
@@ -222,6 +240,33 @@ export function resolveSetCode(
  */
 const NUMBER_PAIR = /(?<![0-9])(\d{1,3})\s*[/／|l¡i]\s*(\d{1,3})(?![0-9])/
 
+/**
+ * THE BARE NUMBER, FOR FOUR SETS ONLY (2026-12-05, F11/F12; the "no bare-number
+ * fallback" above stands for every other card). SVE, SVP, MEE and MEP print
+ * `[code] EN nnn` and no denominator, so every basic energy of the current era
+ * went unread: the strip said `MEE EN 004` and the scanner asked which of 330
+ * energies it was. The rule is narrow on purpose, and it is accepted only when
+ * no NNN/NNN pair was read on any strip line:
+ *   - the code is EXACTLY one whose printed-set row has no denominator, built
+ *     from `PRINTED_SETS` (no edit-distance allowance: `MEG`, `SVI`, `MEX` miss);
+ *   - an optional language mark, then exactly three digits, not `000`, with
+ *     nothing in between (the line is upper-cased and de-spaced first);
+ *   - not followed by a slash-like glyph and a digit (a pair whose slash was
+ *     misread is the pair rule's, not this one's);
+ *   - no digit repair (`OO4` is not `004`).
+ * A copyright line or flavour text does not put an exact three-letter code
+ * against three digits. The known false read (a main-set `SVI 004/198` cut
+ * short and misread `SVE`) is a picture that is not an energy, and the server
+ * refuses the read on the picture (resolve.ts rung 1).
+ */
+const BARE_CODES = PRINTED_SETS.filter((p) => p.denominator === null).map((p) => p.code)
+const BARE_NUMBER = new RegExp(`(${BARE_CODES.join('|')})(?:EN|FR|DE|IT|ES|PT)?([0-9]{3})(?![0-9])(?![/／|LI¡][0-9])`)
+export function readBareNumber(line: string): { setCode: string; number: string } | null {
+  const m = BARE_NUMBER.exec(line.toUpperCase().replace(/\s/g, ''))
+  if (!m || m[2] === '000') return null
+  return { setCode: m[1]!, number: m[2]! }
+}
+
 // ─────────────────────────────────────────────── the vintage corner pair ────
 
 /** A collector number and its printed denominator, both as printed. */
@@ -369,9 +414,31 @@ const FURNITURE_WORDS = [
   'specialenergy', 'evolvesfrom',
 ]
 
+/**
+ * THE EVOLUTION LINE, MISREAD (2026-11-27). `\bEvolves\s*from` below needs the
+ * two words spelled right, and the recogniser does not always: `Evohvesfrom
+ * Liiipuy` off a Herdier, `Evolvas from Gothita` off a Gothorita,
+ * `EvoiwesfromTeamRocket'sDottier` off a Rabsca. What survives is the
+ * PRE-EVOLUTION's name with a garbled prefix, and it out-letters the real title,
+ * so the ladder was handed "Lillipup" for a Herdier. A run within two edits of
+ * `evolvesfrom` (any 10-12 letters of the de-spaced line) is the evolution line.
+ * Two edits of eleven letters is no card's title.
+ */
+const EVOLVES_FROM = 'evolvesfrom'
+function isEvolutionLine(s: string): boolean {
+  const t = s.toLowerCase().replace(/[^a-z]/g, '')
+  for (let len = EVOLVES_FROM.length - 1; len <= EVOLVES_FROM.length + 1; len++) {
+    for (let i = 0; i + len <= t.length; i++) {
+      if (levenshtein(t.slice(i, i + len), EVOLVES_FROM) <= 2) return true
+    }
+  }
+  return false
+}
+
 /** Reduce one recognised line of the header band to the card TITLE, or null. */
 export function cleanNameLine(s: string | null | undefined): string | null {
   if (!s) return null
+  if (isEvolutionLine(s)) return null
   const t = s
     // Card-type / stage badge, wherever it sits on the line — not just at the
     // start: `STAGET 180`, `STAGE2 Tyranitar 180`, `BASIC Team Rocket's Porygon`.
@@ -400,7 +467,29 @@ export function cleanNameLine(s: string | null | undefined): string | null {
   if (!bare || FURNITURE_WORDS.includes(bare)) return null
   // Two letters is a rarity glyph or an energy symbol, not a card name.
   if ((t.match(/\p{L}/gu) ?? []).length < 3) return null
+  if (!hasTitleLetters(t)) return null
   return t
+}
+
+/**
+ * "BASIC ENERGY" IS NOT A NAME (2026-12-05, F11/F12). A basic energy's header
+ * band reads `Basic Energy ENERGY`, `BasicEnergy`, `Energy ENERGY`: card-type
+ * furniture with no title in it, and the ladder took it as a name. A line keeps
+ * a name only if at least three letters are left once the words `basic`,
+ * `energy`, `special` (glued or spaced) and the furniture words are taken out.
+ * `Lightning Energy`, `Double Turbo Energy`, `Energy Retrieval` keep theirs.
+ * Mirrored on the server (`apps/api/src/scan/resolve.ts cleanNameRead`).
+ */
+export const NAMELESS_WORDS = ['basic', 'energy', 'special'] as const
+export function hasTitleLetters(line: string): boolean {
+  let rest = ''
+  for (const tok of line.toLowerCase().split(/\s+/)) {
+    let w = tok.replace(/[^a-zà-ÿ]/g, '')
+    if (FURNITURE_WORDS.includes(w)) continue
+    for (const n of NAMELESS_WORDS) w = w.split(n).join('')
+    rest += w
+  }
+  return rest.length >= 3
 }
 
 // ────────────────────────────────────────────────────────── the extractor ──
@@ -455,6 +544,9 @@ export function extractFields(reads: readonly RoiRead[]): OcrFields {
     candidates.push(badgeSource)
   }
   const setCode = resolveSetCode(candidates, denominator)
+  const before = candidates.length > 1 ? candidates[0]! : null
+  const badgeLetters = before ? before.toUpperCase().replace(/[^A-Z]/g, '') : ''
+  const badgeText = !setCode && number && denominator && badgeLetters.length >= 2 ? badgeLetters.slice(0, 8) : undefined
 
   // ── the name: most letters left after the furniture, never the topmost ────
   let name: string | null = null
@@ -469,5 +561,14 @@ export function extractFields(reads: readonly RoiRead[]): OcrFields {
     }
   }
 
-  return { name, number, denominator, setCode }
+  // ── the bare number: only when no pair was read anywhere on the strip ────
+  if (number === null) {
+    for (const line of stripLines) {
+      const bare = readBareNumber(line)
+      if (!bare) continue
+      return { name, number: bare.number, denominator: null, setCode: bare.setCode, numberBare: true }
+    }
+  }
+
+  return badgeText ? { name, number, denominator, setCode, badgeText } : { name, number, denominator, setCode }
 }

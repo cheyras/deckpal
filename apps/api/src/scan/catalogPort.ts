@@ -7,9 +7,10 @@
  * without a database, and apart from `router.ts` so `index.ts` can run the
  * startup check without importing an express Router to get at it.
  */
+import { EMBED_MODEL_ID, embedStamp } from '@deckpal/matching';
 import { q } from '../db.js';
 import { CARD_TEXT_NORMALIZER_VERSION } from '@deckpal/db/cardText';
-import type { CatalogCard, CatalogPort } from './resolve.js';
+import { SMALL_SET_MAX, type CatalogCard, type CatalogPort } from './resolve.js';
 import { MAX_POOL_ROWS, type FamilyTextCard } from './familyText.js';
 import { diffPrintedSetCodes, printedSetCodesAsOf, type CardSetAbbrevRow } from './printedSetCode.js';
 
@@ -22,6 +23,8 @@ interface CardRow {
   set_tcgdex_id: string;
   set_name: string;
   series_tcgdex_id: string;
+  /** Only `SELECT` carries it; the rung-9 projection does not. */
+  released_on?: string | null;
 }
 
 interface CardTextRow extends CardRow {
@@ -39,6 +42,7 @@ function shape(r: CardRow): CatalogCard {
     setName: r.set_name,
     seriesId: r.series_tcgdex_id,
     rarity: r.rarity,
+    ...(r.released_on !== undefined ? { releasedOn: r.released_on } : {}),
   };
 }
 
@@ -57,7 +61,7 @@ function shapeText(r: CardTextRow): FamilyTextCard {
 const SELECT = `
   SELECT c.tcgdex_id, c.name, c.local_id, c.local_id_numeric, c.rarity,
          cs.tcgdex_id AS set_tcgdex_id, cs.name AS set_name,
-         ser.tcgdex_id AS series_tcgdex_id
+         ser.tcgdex_id AS series_tcgdex_id, cs.released_on::text AS released_on
     FROM card c
     JOIN card_set cs ON cs.id = c.set_id
     JOIN series ser  ON ser.id = cs.series_id
@@ -150,6 +154,37 @@ export const pgCatalogPort: CatalogPort = {
       [[...cardIds]],
     );
     return rows.map(shape);
+  },
+
+  // Rung 2's small-set offer (WI-7c): every card of one set, catalogue order.
+  // One row past SMALL_SET_MAX is enough to know a set is not small.
+  async bySet(setId) {
+    const rows = await q<CardRow>(
+      `${SELECT} AND cs.tcgdex_id = $1 ORDER BY c.local_id_numeric NULLS LAST, c.local_id LIMIT ${SMALL_SET_MAX + 1}`,
+      [setId],
+    );
+    return rows.map(shape);
+  },
+
+  // The open-set guard (resolve.ts `holdForTheUnindexed`): namesakes of `card`
+  // in a set with no vector at the current stamp. A set with SOME vectors is
+  // indexed, and its unvectored cards are cards with no art anywhere, which no
+  // run can fix and which must not hold their name for ever. Called only for an
+  // answer the image decided, so it costs nothing on the printed-key paths.
+  async unindexedNamesakes(card) {
+    const rows = await q<{ n: number }>(
+      `SELECT count(*)::int AS n
+         FROM card c
+         JOIN card_set cs ON cs.id = c.set_id
+         JOIN series ser  ON ser.id = cs.series_id
+        WHERE c.lang = 'en' AND c.name = $1 AND ser.tcgdex_id <> 'tcgp'
+          AND NOT EXISTS (
+            SELECT 1 FROM card c2
+              JOIN card_embedding e ON e.card_id = c2.id AND e.quality = 'low' AND e.stamp = $2
+             WHERE c2.set_id = c.set_id)`,
+      [card.name, embedStamp(EMBED_MODEL_ID)],
+    );
+    return rows[0]?.n ?? 0;
   },
 
   // The `name+denominator` rung: the printed set size of each candidate's set.

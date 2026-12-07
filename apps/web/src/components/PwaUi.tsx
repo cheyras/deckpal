@@ -61,7 +61,7 @@ function UpdateToast() {
   useEffect(() => onNeedRefresh(() => setShow(true)), [])
   if (!show) return null
   return (
-    <div className="pointer-events-auto flex items-center gap-[12px] rounded-lg bg-surface-quaternary py-[10px] pl-[16px] pr-[10px] shadow-2xl ring-1 ring-border-default">
+    <div className="toast-in pointer-events-auto flex items-center gap-[12px] rounded-lg bg-surface-quaternary py-[10px] pl-[16px] pr-[10px] shadow-2xl ring-1 ring-border-default">
       <Icon name="sparkle" size={16} className="text-action-primary" />
       <span className="text-[14px] font-bold text-text-primary">Update available</span>
       <button
@@ -72,7 +72,7 @@ function UpdateToast() {
       </button>
       <button
         onClick={() => setShow(false)}
-        className="flex h-[28px] w-[28px] items-center justify-center rounded-md text-icon-default hover:bg-action-default-hover"
+        className="touch-hit flex h-[28px] w-[28px] items-center justify-center rounded-md text-icon-default hover:bg-action-default-hover"
         aria-label="Dismiss"
       >
         <Icon name="close" size={16} />
@@ -95,7 +95,7 @@ function OfflineBanner() {
   return (
     <div
       role="status"
-      className="pointer-events-auto flex max-w-[520px] items-start gap-[10px] rounded-lg bg-surface-quaternary px-[14px] py-[10px] shadow-2xl ring-1 ring-border-default"
+      className="toast-in pointer-events-auto flex max-w-[520px] items-start gap-[10px] rounded-lg bg-surface-quaternary px-[14px] py-[10px] shadow-2xl ring-1 ring-border-default"
     >
       <span className="mt-[1px] text-action-primary">
         <Icon name="alert" size={18} />
@@ -109,6 +109,14 @@ function OfflineBanner() {
     </div>
   )
 }
+
+/**
+ * Where the toasts stand: 16px above the home indicator — or above a screen's
+ * own bottom bar, when one publishes its height as `--toast-lift` (the
+ * scanner's action bar does, so "Removed Galvantula · Undo" never lands on
+ * "Add 9 cards"). The bar's height already includes the safe area.
+ */
+const TOAST_FLOOR = 'calc(16px + max(env(safe-area-inset-bottom), var(--toast-lift, 0px)))'
 
 /** Single fixed overlay host for all PWA affordances. */
 export function PwaUi() {
@@ -162,7 +170,7 @@ export function PwaUi() {
       {/* Passive notices stay behind an open Sheet with the rest of the page. */}
       <div
         className="pointer-events-none fixed left-[16px] right-[16px] z-(--z-toast) flex flex-col items-end gap-[10px] nav:left-auto"
-        style={{ bottom: `calc(16px + env(safe-area-inset-bottom) + ${toastHeight ? `${toastHeight}px + 10px` : '0px'})` }}
+        style={{ bottom: `calc(${TOAST_FLOOR} + ${toastHeight ? `${toastHeight}px + 10px` : '0px'})` }}
       >
         <OfflineBanner />
         <UpdateToast />
@@ -170,7 +178,8 @@ export function PwaUi() {
       {/* Save feedback stays above a Sheet so Retry remains visible and usable. */}
       <div
         ref={toastHostRef}
-        className="pointer-events-none fixed bottom-[calc(16px_+_env(safe-area-inset-bottom))] left-[16px] right-[16px] z-(--z-toast-action) flex justify-end nav:left-auto"
+        className="pointer-events-none fixed left-[16px] right-[16px] z-(--z-toast-action) flex justify-end nav:left-auto"
+        style={{ bottom: TOAST_FLOOR }}
       >
         <Toaster />
       </div>

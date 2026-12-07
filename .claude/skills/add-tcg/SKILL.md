@@ -312,6 +312,24 @@ keep game-specific specifics in the game's runbook / the slot's `image-slots.md`
   probe both miscounts absences and retries them as if transient. Read the body, treat only the
   definitive answer as absent, and re-probe anything inconclusive serially before it reaches a
   "missing" total.
+- **After a source removal, sweep the WHOLE catalog for now-placeholder-only sets — not just the
+  residue list computed before the removal.** A utility/energy/promo subset can depend entirely on
+  a source that later gets ruled out, and never surface in a subsequent audit if that audit starts
+  from "existing rows needing replacement" rather than "sets with zero rows, ever." `mee`/`sve`
+  (2026-09-03) had **zero** `image_asset` rows from day one and were absent from every prior gap
+  analysis for exactly this reason — they were invisible to a sweep keyed on existing rows.
+- **A source's crosswalk can be unresolved in general while trivially solvable for a narrower,
+  unambiguous card class inside it.** Bulbagarden Archives' free-text search confidently returns
+  the wrong named-Pokémon printing (§2.4 of `CARD-ART-SOURCES.md`), but basic-energy scans there
+  follow a deterministic filename (`Basic{Type}Energy{SETCODE}Energy{n}.jpg`) with no
+  character/printing disambiguation needed. Don't write off a whole source because ONE card class
+  inside it is hard — solve the narrow, low-ambiguity class independently, and let the licensing
+  question (a different axis from "can we find the right file") be decided on its own terms.
+- **A source can answer a missing item with a non-200 status but a full, valid, decodable
+  placeholder image body.** `images.pokemontcg.io` does this: a genuinely missing card number 404s,
+  but the response body is a real 734×1024 image — the SAME bytes across different missing numbers,
+  i.e. a generic filler, not art for either card. A validator that checks magic bytes/dimensions but
+  not the HTTP status will silently accept it as real art. Always gate on the status code first.
 
 - **Follow actual API image URL fields, not the host you expect.** A catalog API's `images.logo`
   may resolve to a CDN that differs from the primary catalog host (e.g. pokemontcg.io pointing at
@@ -320,6 +338,15 @@ keep game-specific specifics in the game's runbook / the slot's `image-slots.md`
   can migrate between releases without a schema change. Cross-referencing two catalog APIs
   (e.g. TCGdex vs pokemontcg.io) can confirm that a logo field is null on one source while a real
   image exists at the URL the other source returns for the same set.
+- **A fallback source is invisible if the client gates its request on the primary source's field.**
+  The primary's column is NULL for exactly the rows the fallback exists to fill, so `if (row.logoUrl)
+  <img>` hides every fallback asset while the image tier happily serves it — a `curl` audit passes
+  and users still see text. After wiring any fallback, check the **rendered page** asks for the asset,
+  for every slot that shares the pattern (fixing it for symbols did not fix it for logos). The fix
+  depends on the slot's box: in a fixed-size box, attempt the image and degrade on error; in a box
+  whose size depends on its content, have the server report the source it will actually fill from
+  (primary, else fallback), so the client never requests an asset that does not exist and never
+  reflows when the request fails.
 
 ## Definition of done (adding a TCG, or a refresh)
 

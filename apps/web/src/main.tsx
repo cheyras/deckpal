@@ -11,6 +11,8 @@ import {
   stripSearchParams,
   RouterProvider,
   Outlet,
+  Link,
+  type SearchSchemaInput,
   useRouterState,
 } from '@tanstack/react-router'
 import './theme.css'
@@ -33,6 +35,9 @@ import { isPublicPathname, safeNextPath } from './lib/landingRoute'
 import { getAccess, hasPermission, useAccess, IDENTITY_CHANGED, ACCESS_CHANGED } from './lib/access'
 import { requireVerifiedCapability } from './lib/capabilities'
 import { Content, EmptyState } from './components/ui'
+import { buttonClass } from './components/ui/Button'
+import { ApiError } from './lib/api'
+import { Icon } from './components/Icon'
 import { isCloudMode } from './lib/supabase'
 import { readSession } from './lib/authSession'
 import { Auth } from './routes/Auth'
@@ -40,8 +45,9 @@ import { Authorize } from './routes/Authorize'
 import { ResetPassword } from './routes/auth/ResetPassword'
 import { SignedOut } from './routes/auth/SignedOut'
 import { validateGlobalSearch, GLOBAL_SEARCH_DEFAULTS } from './routes/globalSearch'
+import { validateDexSearch, DEX_SEARCH_DEFAULTS, type DexSearch } from './routes/dexSearch'
 import { validateCardSearch } from './routes/setSearch'
-import { validateListSearch } from './routes/listSearch'
+import { validateListSearch, LIST_SEARCH_DEFAULTS } from './routes/listSearch'
 import { validateDeckSearch, DECK_SEARCH_DEFAULTS } from './routes/deckSearch'
 import { DevBackendRibbon } from './components/DevBackendRibbon'
 import { deckeEntitled, onDeckeEntitlementChange } from './character/host/entitlement'
@@ -79,6 +85,7 @@ const Profile = lazyRoute('./routes/Profile', () => import('./routes/Profile'), 
 const Credits = lazyRoute('./routes/credits/Credits', () => import('./routes/credits/Credits'), 'Credits')
 const Privacy = lazyRoute('./routes/Privacy', () => import('./routes/Privacy'), 'Privacy')
 const Connect = lazyRoute('./routes/Connect', () => import('./routes/Connect'), 'Connect')
+const Features = lazyRoute('./routes/Features', () => import('./routes/Features'), 'Features')
 const Skill = lazyRoute('./routes/Skill', () => import('./routes/Skill'), 'Skill')
 const Scan = lazyRoute('./routes/Scan', () => import('./routes/Scan'), 'Scan')
 const Devtools = lazyRoute('./routes/Devtools', () => import('./routes/Devtools'), 'Devtools')
@@ -237,12 +244,21 @@ function RoutePending() {
   )
 }
 
+/** A 4xx other than a timeout or a rate limit: the server has decided, so asking again changes nothing. */
+function isSettledAnswer(error: unknown): boolean {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429
+}
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 5 * 60_000,
       gcTime: 24 * 60 * 60_000,
-      retry: 1,
+      // One retry for what might be a blip — but not for an answer. A 404 or
+      // 403 will say the same thing a second time, and retrying it held a
+      // missing list on a blank page for a further second or more before the
+      // page could say so.
+      retry: (failures, error) => failures < 1 && !isSettledAnswer(error),
       refetchOnWindowFocus: false,
     },
   },
@@ -406,6 +422,10 @@ const listDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/lists/$id',
   validateSearch: validateListSearch,
+  // Default-valued params stay OUT of the URL, as on the set page. Without
+  // this every list link read /lists/<id>?sort=custom&dir=asc&view=grid&own=all&q=
+  // — in the address bar, in a copied link, and in the sign-in `next`.
+  search: { middlewares: [stripSearchParams(LIST_SEARCH_DEFAULTS)] },
   component: ListDetail,
 })
 
@@ -435,6 +455,13 @@ const insightsRoute = createRoute({
 const pokedexIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/pokedex',
+  // Generation / ownership / search live in the URL so Back from a species
+  // returns to the filtered grid (routes/dexSearch.ts). Defaults stay out of it.
+  // Typed as optional input, so the plain `to="/pokedex"` links elsewhere
+  // need no `search`.
+  validateSearch: (raw: Partial<DexSearch> & SearchSchemaInput): DexSearch =>
+    validateDexSearch(raw as Record<string, unknown>),
+  search: { middlewares: [stripSearchParams(DEX_SEARCH_DEFAULTS)] },
   component: PokedexIndex,
 })
 
@@ -611,6 +638,17 @@ const connectRoute = createRoute({
   component: Connect,
 })
 
+// How DeckPal works, in full: the detail the landing's short story links to
+// (the stage deep dives, example questions, jobs, everything else). Public and
+// chrome-free like /connect, and cloud-only for the same reason as the landing:
+// it sells deckpal.app's sign-up, which a self-hosted copy does not have.
+const featuresRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/features',
+  beforeLoad: cloudOnly,
+  component: Features,
+})
+
 // The agent playbooks (2026-10-14): what a connected AI app follows, linked from /connect. Cloud-only like /connect.
 const skillRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -627,6 +665,7 @@ const coreRoutes = [
   signedOutRoute,
   privacyRoute,
   connectRoute,
+  featuresRoute,
   skillRoute,
   seriesIndexRoute,
   seriesDetailRoute,
@@ -905,7 +944,22 @@ const router = createRouter({
  */
 function RouteNotFound() {
   usePageMeta({ title: 'Page not found', noindex: true })
-  return <p>Not Found</p>
+  // Was TanStack's bare `<p>Not Found</p>`: unstyled text jammed into the top
+  // corner under the header, with no way on but the back button.
+  return (
+    <Content>
+      <div className="flex flex-col items-center justify-center gap-3 py-20 text-center">
+        <Icon name="search" size={44} className="text-icon-muted" />
+        <h1 className="text-[24px] font-bold text-text-primary">Page not found</h1>
+        <p className="max-w-[420px] text-[14px] text-text-muted">
+          Nothing lives at this address. The link may be mistyped, or the page may have moved.
+        </p>
+        <Link to="/series" className={`mt-1 ${buttonClass('primary')}`}>
+          Browse cards
+        </Link>
+      </div>
+    </Content>
+  )
 }
 
 declare module '@tanstack/react-router' {

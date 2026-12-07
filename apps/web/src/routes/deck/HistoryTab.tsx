@@ -12,7 +12,7 @@ import { ConfirmModal } from '../../components/ListModals'
 import { Icon } from '../../components/Icon'
 import { fmtDate } from '../../lib/format'
 import { FORMAT_META } from '../deckShared'
-import { SourceChip, VersionChip, RecordSpans } from './intelShared'
+import { SourceChip, VersionChip, RecordSpans, TabLoadError } from './intelShared'
 
 // Additions take the brand primary, removals the secondary (rose). These are
 // edits to a list, not wins and losses, so they read in brand colour rather than
@@ -149,7 +149,7 @@ export function HistoryTab({
   const qc = useQueryClient()
   const [revertTo, setRevertTo] = useState<number | null>(null)
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['deck-versions', deckId],
     queryFn: ({ signal }) => api.deckVersions(deckId, signal),
   })
@@ -178,7 +178,7 @@ export function HistoryTab({
   return (
     <div className="mt-[18px] flex flex-col gap-[10px]">
       {isLoading && !data && <div className="py-[30px] text-center text-[14px] text-text-muted">Loading history…</div>}
-      {error && <div className="text-[14px] text-error">{(error as Error).message}</div>}
+      {error && <TabLoadError what="this deck’s history" onRetry={() => void refetch()} />}
       {revert.isError && <div className="text-[14px] text-error">{(revert.error as Error).message}</div>}
 
       {versions.map((v, i) => (

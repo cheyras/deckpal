@@ -3,10 +3,11 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { useSearch, useNavigate } from '@tanstack/react-router'
 import { api, type CardRow, type SearchCard } from '../lib/api'
 import { Content, Spinner, ErrorState } from '../components/ui'
-import { SortChipStrip } from '../components/FilterControls'
+import { CHIP_STRIP_BLEED, SortChipStrip } from '../components/FilterControls'
 import { Icon } from '../components/Icon'
 import { GridView } from '../components/GridView'
-import { type GlobalSearch, type GlobalSortKey } from './globalSearch'
+import { pageToRecover, type GlobalSearch, type GlobalSortKey } from './globalSearch'
+import { isTypingPatch } from './searchParams'
 import { useLateEntrance } from '../lib/lateEntrance'
 import { usePageMeta } from '../lib/seo'
 
@@ -51,6 +52,7 @@ function toCardRow(c: SearchCard): CardRow {
     // same mechanism list pages use.
     seriesSlug: c.series.slug,
     setId: c.set.setId,
+    setName: c.set.name,
   }
 }
 
@@ -58,10 +60,16 @@ export function SearchResults() {
   const search = useSearch({ from: '/search' })
   const navigate = useNavigate({ from: '/search' })
 
+  // Merged into the search AS IT IS when the navigation runs: the box's
+  // debounced write lands up to 300ms late, and from the copy this render
+  // captured it would undo a sort chosen meanwhile.
   const patch = (p: Partial<GlobalSearch>) => {
-    const next: GlobalSearch = { ...search, ...p }
-    if (p.q !== undefined || p.sort || p.dir) next.page = 1
-    navigate({ search: next as never, resetScroll: false })
+    const merge = (prev: GlobalSearch): GlobalSearch => {
+      const next: GlobalSearch = { ...prev, ...p }
+      if (p.q !== undefined || p.sort || p.dir) next.page = 1
+      return next
+    }
+    navigate({ search: merge as never, resetScroll: false, replace: isTypingPatch(p) })
   }
 
   // Local input state so typing stays responsive; the URL is the source of
@@ -83,7 +91,7 @@ export function SearchResults() {
     description: 'Search every Pokémon TCG card by name or number.',
     noindex: true,
   })
-  const { data, isLoading, error, isFetching } = useQuery({
+  const { data, isLoading, error, isFetching, isPlaceholderData } = useQuery({
     queryKey: ['globalSearch', trimmed, search.sort, search.dir, search.page],
     queryFn: ({ signal }) => {
       const p = new URLSearchParams({
@@ -106,6 +114,17 @@ export function SearchResults() {
   const total = data?.pagination.total ?? 0
   const pageCount = data?.pagination.pageCount ?? 0
 
+  // A `?page=` past the end of the results (an old link, a hand-typed number)
+  // comes back empty, and used to read "No cards match" for a query with
+  // hundreds. Send it to a page that exists instead, replacing the history
+  // entry so Back does not land on the empty page again. Placeholder rows are
+  // the PREVIOUS page's and say nothing about this one.
+  const recoverTo = data && !isPlaceholderData ? pageToRecover(search.page, data.cards.length, pageCount) : null
+  useEffect(() => {
+    if (recoverTo === null) return
+    navigate({ search: { ...search, page: recoverTo } as never, replace: true, resetScroll: false })
+  }, [recoverTo])
+
   return (
     <Content cap={1165}>
       <h1 className="mb-[16px] text-[24px] font-bold text-text-primary">Search</h1>
@@ -127,8 +146,15 @@ export function SearchResults() {
           <span className="pointer-events-none absolute left-[14px] text-icon-default">
             <Icon name="search" size={20} />
           </span>
+          {/* Focus the box only when there is nothing in it yet. Arriving with
+              a query (the header search, a shared link, Back) means the
+              results are what you came for — and on a phone an autofocused
+              field raises the keyboard straight over them. */}
           <input
-            autoFocus
+            autoFocus={!search.q.trim()}
+            type="search"
+            enterKeyHint="search"
+            aria-label="Search cards"
             value={term}
             onChange={(e) => setTerm(e.target.value)}
             placeholder="Search every card by name or number…"
@@ -142,7 +168,7 @@ export function SearchResults() {
             activeKey={search.sort}
             activeDir={search.dir}
             onSort={(key, dir) => patch({ sort: key as GlobalSortKey, dir })}
-            className="mt-[16px]"
+            className={`mt-[16px] ${CHIP_STRIP_BLEED}`}
           />
         )}
       </div>
@@ -156,7 +182,7 @@ export function SearchResults() {
           {isLoading && !data && <Spinner label="Searching…" />}
           {error && <ErrorState message={(error as Error).message} className={enter} />}
 
-          {data && (
+          {data && recoverTo === null && (
             <>
               <div className="mt-[20px] text-[14px] text-text-muted">
                 {total === 0
@@ -173,7 +199,7 @@ export function SearchResults() {
                   data-decke-label="the search results grid"
                   data-decke-rank="container"
                 >
-                  <GridView cards={cards} seriesSlug="" setId="" />
+                  <GridView cards={cards} seriesSlug="" setId="" showSet />
                 </div>
               )}
 
