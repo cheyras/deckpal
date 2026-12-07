@@ -710,7 +710,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
         // only when there is exactly one to take (printing.ts soleDecidingPrinting);
         // otherwise `variantId` stays null until the reader (or voice) picks.
         const sole = soleDecidingPrinting(variants)
-        return { ...e, variants, variantId: e.variantId ?? sole?.variantId ?? null }
+        return { ...e, variants, variantId: e.variantId ?? sole?.variantId ?? null, printingsLoad: variants.length ? null : 'empty' }
       }),
     )
   }, [])
@@ -756,15 +756,38 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
         const variants = variantsCache.current.get(cardId)
         if (variants) applyVariants(cardId, variants)
       } catch {
-        // Left silent, same reasoning the old rip list carried: the row still
-        // commits (commit.ts falls back to the primary printing), so a failed
-        // lookup costs the reader the CHOICE, not the card. Nothing is cached,
-        // so the next scan of this card asks again.
+        // NOT SILENT ANY MORE (2026-12-06). commit.ts takes a row's printing on
+        // its own only when there is exactly one, so a failed lookup used to
+        // leave a row with no picker that Add then refused. The row says so now
+        // and offers a retry (FeedEntryCard). Nothing is cached, so a retry or
+        // the next scan of this card asks again.
+        setFeed((prev) =>
+          prev.map((e) => (e.cardId === cardId && e.variants.length === 0 ? { ...e, printingsLoad: 'failed' as const } : e)),
+        )
       } finally {
         variantsInflight.current.delete(cardId)
       }
     },
     [applyVariants],
+  )
+
+  // EVERY NAMED ROW GETS ITS PRINTINGS (2026-12-06). Each path that names a row
+  // used to have to remember to call `loadVariants`, and the printed-number
+  // ladder's late correction (resolveRow, which clears the printings of the card
+  // it replaces) did not: the owner's rows sat with no picker and Add refused
+  // them. This is the one place that holds the rule, whatever named the row.
+  // `loadVariants` dedupes by cache and in-flight request, so running it on
+  // every feed change costs nothing for rows already being served.
+  useEffect(() => {
+    const want = new Set<string>()
+    for (const e of feed) if (e.cardId && e.variants.length === 0 && !e.printingsLoad) want.add(e.cardId)
+    for (const cardId of want) void loadVariants(cardId)
+  }, [feed, loadVariants])
+  const retryPrintings = useCallback(
+    (cardId: string) => {
+      setFeed((prev) => prev.map((e) => (e.cardId === cardId && e.printingsLoad === 'failed' ? { ...e, printingsLoad: null } : e)))
+    },
+    [],
   )
 
   /** The stage's fly layer, and the coordinates every courier is placed in. */
@@ -2382,6 +2405,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
                 }
                 onQuantityChange={changeQuantity}
                 onVariantChange={changeVariant}
+                onRetryPrintings={retryPrintings}
                 onCorrect={(id, match) => correctEntry(id, match)}
                 onRemove={removeEntry}
                 onDiscard={discardEntry}
@@ -2440,6 +2464,7 @@ export function Scan({ seedFeed }: { seedFeed?: FeedEntry[] } = {}) {
                 title="Verify"
                 onQuantityChange={changeQuantity}
                 onVariantChange={changeVariant}
+                onRetryPrintings={retryPrintings}
                 onCorrect={(id, match) => correctEntry(id, match)}
                 onRemove={removeEntry}
                 onDiscard={discardEntry}

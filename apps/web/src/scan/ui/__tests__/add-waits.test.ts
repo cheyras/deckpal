@@ -62,6 +62,17 @@ describe('commitGate: three outcomes', () => {
   it('an open "which printing?" row always needs one', () => {
     assert.equal(needsPrinting({ cardId: null, open: { kind: 'energy-type', label: 'Lightning Energy' } }), true)
   })
+  // 2026-12-06: the owner's batch where two rows the printed-number ladder
+  // corrected never loaded their printings, showed no picker, passed this gate,
+  // and were then refused at commit as "needs a printing".
+  it('a named row whose printings have not loaded waits (loading or failed)', () => {
+    assert.equal(needsPrinting(named('a', { variants: [] })), true)
+    assert.equal(needsPrinting({ ...named('a', { variants: [] }), printingsLoad: 'failed' as const }), true)
+    assert.equal(commitGate([named('a', { variants: [] })], false).pickPrintings, 1)
+  })
+  it('a card the catalog has no printings for does not block Add forever', () => {
+    assert.equal(needsPrinting({ ...named('a', { variants: [] }), printingsLoad: 'empty' as const }), false)
+  })
   it('unnamed rows are not printing picks (they are the "commit without them?" question)', () => {
     assert.equal(needsPrinting({ cardId: null }), false)
     assert.equal(commitGate([{ cardId: null }], false).prompt, '1 scan unresolved — commit without them?')

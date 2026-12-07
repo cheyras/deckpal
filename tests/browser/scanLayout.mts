@@ -30,6 +30,7 @@ const outputDir = process.env.TEST_ARTIFACT_DIR ? path.join(process.env.TEST_ART
 await mkdir(outputDir, { recursive: true })
 const fixture = path.join(root, 'tests/browser/scanLayoutFixture.tsx')
 const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Scan layout</title><div id="root"></div><script type="module" src="/@fs/${fixture}"></script>`
+let printingsOk = false
 const server = await createServer({
   root: path.join(root, 'apps/web'), configFile: false, appType: 'custom', logLevel: 'error',
   define: { 'import.meta.env.VITE_SUPABASE_URL': '""', 'import.meta.env.VITE_SUPABASE_ANON_KEY': '""' },
@@ -44,6 +45,19 @@ const server = await createServer({
   } },
   plugins: [tailwindcss(), { name: 'fixture-html', configureServer(vite) { vite.middlewares.use((req, res, next) => {
     if (req.url === '/' || req.url?.startsWith('/?')) { res.writeHead(200, { 'content-type': 'text/html' }); res.end(html); return }
+    // A seeded row's printings (2026-12-06): two standard printings for every
+    // card, except sv1-2, which fails until `/__printings-ok` is hit (the retry).
+    const cardMatch = /^(?:\/deckpal)?\/api\/cards\/([^/?]+)/.exec(req.url ?? '')
+    if (req.url === '/__printings-ok') { printingsOk = true; res.writeHead(204); res.end(); return }
+    if (cardMatch) {
+      if (cardMatch[1] === 'sv1-2' && !printingsOk) { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{}'); return }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ variants: [
+        { variantId: 1, displayName: 'Normal', isPrimary: true, kind: 'normal', tier: 'standard', quantity: 0 },
+        { variantId: 2, displayName: 'Reverse Holofoil', isPrimary: false, kind: 'reverse', tier: 'standard', quantity: 0 },
+      ] }))
+      return
+    }
     // No account: every API call is a 401, as for a signed-out reader. Nothing leaves this machine.
     if (/^(\/deckpal)?\/api\//.test(req.url ?? '')) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{}'); return }
     next()
@@ -180,6 +194,21 @@ try {
     assert.ok(m.tappable, `${tag}: a tap on "${m.label}" lands on the button`)
     assert.ok(m.camTop >= m.headerBottom - 0.5, `${tag}: the camera starts below the header (${m.camTop} vs ${m.headerBottom})`)
     assert.ok(m.camW * RETICLE_SPAN_FRAC + 2 * RETICLE_CLEAR_PX <= m.camH + 1, `${tag}: the whole reticle is on screen`)
+    // EVERY NAMED ROW GETS A PRINTING CONTROL (2026-12-06). The seeded rows land
+    // with no printings, as a row the printed-number ladder corrected used to stay;
+    // each must load them and show a picker, or say they failed and offer a retry.
+    if (s.w === 428 && s.h === 845) {
+      await page.locator('[aria-label="Expand the card list to full screen"]').click()
+      page.on('request', (r) => { if (r.url().includes('/cards/')) console.log('REQ', r.url()) }); page.on('console', (m) => { if (/card|print/i.test(m.text())) console.log('CONSOLE', m.text().slice(0, 200)) }); await page.waitForFunction(() => document.querySelectorAll('[data-printing="needs-pick"]').length === 11, null, { timeout: 15_000 }).catch(async () => console.log('STATES', await page.evaluate(`[...document.querySelectorAll('[data-printing]')].map((e) => e.getAttribute('data-printing')).join(',')`)))
+      const states = (await page.evaluate(`(() => [...document.querySelectorAll('[data-printing]')].map((e) => e.getAttribute('data-printing')))()`)) as string[]
+      assert.equal(states.filter((x) => x === 'failed').length, 1, `one row says its printings failed (${states.join(',')})`)
+      assert.equal(states.length, 12, `every row has a printing control (${states.length} of 12)`)
+      await page.screenshot({ path: path.join(outputDir, 'scan-printings-loaded.png') })
+      await page.request.get(`${url}__printings-ok`)
+      await page.locator('[data-printing="failed"] button').click()
+      await page.waitForFunction(() => document.querySelectorAll('[data-printing="needs-pick"]').length === 12, null, { timeout: 15_000 })
+      ;(report[tag] as Record<string, unknown>).printings = 'all 12 rows: picker shown; the failed one recovered on Retry'
+    }
     await context.close()
   }
 } finally {

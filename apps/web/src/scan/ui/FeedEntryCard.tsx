@@ -99,6 +99,7 @@ export function FeedEntryCard({
   entry,
   onQuantityChange,
   onVariantChange,
+  onRetryPrintings,
   onCorrect,
   onRemove,
   onDiscard,
@@ -119,6 +120,8 @@ export function FeedEntryCard({
   /** The reader says which PRINTING (same card, different variant) — not to
    *  be confused with `onCorrect`, which replaces the card identity itself. */
   onVariantChange: (id: string, variantId: number) => void
+  /** Ask the catalog again for this card's printings after a failed load. */
+  onRetryPrintings?: (cardId: string) => void
   onCorrect: (id: string, match: ScanMatch) => void
   /** Drop the row outright. The quantity stepper reaching 0 does this too for
    *  a matched row, but an unresolved row has no stepper, so without an
@@ -402,6 +405,29 @@ export function FeedEntryCard({
               Which printing?
             </button>
             <span className="text-[11px] font-semibold text-warning">pick a printing</span>
+          </div>
+        )}
+        {/* NO PRINTINGS YET (2026-12-06): a named row is never left without a
+            printing control and without saying why. Loading, or failed with a
+            retry; Add waits for it either way (feed.ts needsPrinting). */}
+        {entry.matched && !openFamily && entry.cardId && entry.variants.length === 0 && entry.printingsLoad !== 'empty' && (
+          <div data-printing={entry.printingsLoad === 'failed' ? 'failed' : 'loading'} className={`fe-chips mt-[3px] flex flex-wrap items-center gap-[6px] ${fade}`}>
+            {entry.printingsLoad === 'failed' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => entry.cardId && onRetryPrintings?.(entry.cardId)}
+                  className="h-[26px] rounded-full border border-warning/60 bg-surface-primary px-[10px] text-[12px] text-text-body"
+                >
+                  Retry printings
+                </button>
+                <span className="text-[11px] font-semibold text-warning">couldn’t load printings</span>
+              </>
+            ) : (
+              <span className="inline-flex h-[26px] items-center gap-[6px] rounded-full bg-surface-tertiary px-[9px] text-[12px] text-text-muted">
+                <Spinner inline size={12} /> Loading printings…
+              </span>
+            )}
           </div>
         )}
         {entry.matched && printing === 'detecting' && (
