@@ -54,7 +54,6 @@ import { pickFarewell } from './deckeVoice'
 import { openerStore, readLastSaid, writeLastSaid } from './deckeChatState'
 import { useDeckeChat } from './useDeckeChat'
 import { deckeErrandActive, subscribeDeckeErrand } from './errand'
-import { whenPageQuiet } from '../../lib/pageQuiet'
 import {
   acquireDeckE,
   loadDeckeRuntime,
@@ -1585,7 +1584,7 @@ function settledRect(el: HTMLElement): DOMRect {
   // now, whoever triggers it.
   //
   // AFTER THE PAGE, AND THEN AT IDLE. This must never compete with first paint
-  // or with the reader's first interaction: it waits for the page's network to go quiet (pageQuiet.ts), then for an
+  // or with the reader's first interaction: it waits for the page's network to go quiet (./pageQuiet.ts), then for an
   // idle callback, so the fetches and the ~950 ms of engine work land in the
   // gap after the page is usable. `DeckeButton` still warms on pointer-enter,
   // which now only matters when someone hovers inside that gap.
@@ -1623,15 +1622,21 @@ function settledRect(el: HTMLElement): DOMRect {
       else timer = window.setTimeout(warm, 1200)
     }
 
-    // After the page's BYTES, not just its `load` event — see lib/pageQuiet.ts
+    // After the page's BYTES, not just its `load` event — see ./pageQuiet.ts
     // for the measurement (the warm used to land in the middle of a set page's
-    // card art on a phone link).
-    const quiet = whenPageQuiet()
-    void quiet.promise.then(atIdle)
+    // card art on a phone link). Imported lazily: this host is on the first-
+    // paint path, and the watcher is only needed once the page has loaded.
+    let cancelQuiet: (() => void) | undefined
+    void import('./pageQuiet').then(({ whenPageQuiet }) => {
+      if (cancelled) return
+      const quiet = whenPageQuiet()
+      cancelQuiet = quiet.cancel
+      void quiet.promise.then(atIdle)
+    })
 
     return () => {
       cancelled = true
-      quiet.cancel()
+      cancelQuiet?.()
       const cic = (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback
       if (idleHandle !== undefined && cic) cic(idleHandle)
       if (timer !== undefined) window.clearTimeout(timer)
