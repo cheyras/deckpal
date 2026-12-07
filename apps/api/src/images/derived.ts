@@ -166,7 +166,17 @@ export function derivedRedirectTarget(rawUrl: string | undefined, subPath: strin
   const q = rawUrl?.indexOf('?') ?? -1;
   if (!rawUrl || q === -1) return null;
   const extra = rawUrl.slice(q + 1).split('&').some((pair) => pair !== '' && !pair.startsWith('p='));
-  return extra ? `/deckpal/images/${subPath}` : null;
+  if (!extra) return null;
+  // `subPath` is `p` as it arrived, and Vercel's rewrite percent-encodes it
+  // (`en%2Fsv%2F…`). Answer the plain path, or the redirect would mint the
+  // second cache key it exists to prevent. Only plain path characters pass.
+  let plain = subPath;
+  try {
+    plain = decodeURIComponent(subPath);
+  } catch {
+    /* keep it raw */
+  }
+  return `/deckpal/images/${/^[A-Za-z0-9._/-]+$/.test(plain) ? plain : subPath}`;
 }
 
 /** Test seam: how many derivations are in flight and resizes running right now. */

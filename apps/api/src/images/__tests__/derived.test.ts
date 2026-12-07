@@ -180,6 +180,9 @@ test('a query string other than the rewrite parameter p is sent to the canonical
   assert.equal(derivedRedirectTarget(`/api/images?p=${sub}&nonce=1`, sub), `/deckpal/images/${sub}`);
   assert.equal(derivedRedirectTarget(`/api/images?nonce=2&p=${sub}`, sub), `/deckpal/images/${sub}`);
   assert.equal(derivedRedirectTarget(`/deckpal/images/${sub}?refresh=tcgdex`, sub), `/deckpal/images/${sub}`);
+  // Vercel hands the function `p` percent-encoded; the Location is the plain path.
+  const enc = encodeURIComponent(sub);
+  assert.equal(derivedRedirectTarget(`/api/images?p=${enc}&nonce=3`, enc), `/deckpal/images/${sub}`);
 });
 
 test('the image handler redirects a cache-busted derived url without fetching or resizing', async () => {
