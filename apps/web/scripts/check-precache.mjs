@@ -229,13 +229,22 @@ if (missing.length) {
 // lists every asset, so a missing one is named here, by id.
 const DECK_ART_MANIFEST = join(HERE, '..', 'src', 'components', 'deckArt', 'art', 'MANIFEST.json')
 {
-  const ids = JSON.parse(readFileSync(DECK_ART_MANIFEST, 'utf8')).assets.map((a) => a.id)
+  // Every OUTPUT file, not just every id: artUrl() asks for the screen's own
+  // density (box-fire-a@1x.webp on a 1x screen), so one missing density is a
+  // missing image for those screens even when the id's other files are there.
+  const files = JSON.parse(readFileSync(DECK_ART_MANIFEST, 'utf8')).assets.flatMap((a) =>
+    (a.outputs ?? []).map((o) => o.file),
+  )
   const assetsDir = join(DIST, 'assets')
   const built = existsSync(assetsDir) ? readdirSync(assetsDir).filter((f) => f.endsWith('.webp')) : []
-  const missingArt = ids.filter((id) => !built.some((f) => f.startsWith(`${id}@`)))
-  if (ids.length === 0 || missingArt.length) {
+  // Vite emits box-fire-a@1x.webp as box-fire-a@1x-<hash>.webp.
+  const missingArt = files.filter((file) => {
+    const stem = file.replace(/\.webp$/, '')
+    return !built.some((f) => f.startsWith(`${stem}-`) && !f.slice(stem.length + 1).includes('@'))
+  })
+  if (files.length === 0 || missingArt.length) {
     console.error('\ncheck-precache FAILED: generated deck-box art is not in the build:\n')
-    console.error(`  missing ${missingArt.length} of ${ids.length}: ${missingArt.join(', ')}`)
+    console.error(`  missing ${missingArt.length} of ${files.length} files: ${missingArt.join(', ')}`)
     console.error(
       '\nThe art lives in apps/web/src/components/deckArt/art/*.webp. Both .gitignore and ' +
         '.vercelignore carry a blanket *.webp rule; each needs the negation for that directory, ' +

@@ -9,6 +9,8 @@ import {
   costSymbols,
   damageValue,
   deriveDeckArt,
+  factsStillNeeded,
+  FACTS_FOR_TOP,
   derivePalette,
   energyTypeFromName,
   hashString,
@@ -18,6 +20,7 @@ import {
   quantizeSwatch,
   rankCandidates,
   titleSpan,
+  assignTitles,
   TYPE_COLORS,
   type ArtCardFacts,
   type ArtCardRow,
@@ -444,4 +447,102 @@ test('a name that two prints answer to features the stronger; a pre-evolution is
   const { rows, facts: f } = hideNSneak()
   const spec = deriveDeckArt({ deckId: 'x', deckName: 'Shuppet / Dhelmise', rows, facts: f })
   assert.equal(spec.featured[0].name, 'Dhelmise', 'Shuppet is Banette’s pre-evolution')
+})
+
+// ── PR #441 review: unknowns, aliases ────────────────────────────────────────
+
+/** What buildDeckArt does: the pre-score's top few, then whatever could still be featured. */
+function resolveFacts(rows: ArtCardRow[], all: ReadonlyMap<string, ArtCardFacts>, deckName?: string) {
+  const facts = new Map<string, ArtCardFacts>()
+  for (const c of rankCandidates(rows, null, deckName).slice(0, FACTS_FOR_TOP)) {
+    const f = all.get(c.cardId)
+    if (f) facts.set(c.cardId, f)
+  }
+  const afterFirstBatch = factsStillNeeded({ rows, deckName, facts }).map((c) => c.name)
+  let rounds = 0
+  for (;;) {
+    const need = factsStillNeeded({ rows, deckName, facts }).filter((c) => all.has(c.cardId) && !facts.has(c.cardId))
+    if (need.length === 0) break
+    for (const c of need) facts.set(c.cardId, all.get(c.cardId)!)
+    rounds++
+  }
+  return { facts, afterFirstBatch, rounds, unresolved: factsStillNeeded({ rows, deckName, facts }) }
+}
+
+const DRAW = ability('Once during your turn, you may draw 2 cards.')
+
+function supportList(withHitter: boolean) {
+  const rows: ArtCardRow[] = []
+  const all = new Map<string, ArtCardFacts>()
+  for (let i = 1; i <= 7; i++) {
+    // descending copies so the pre-score order is fixed: Helper 7 is seventh
+    rows.push(row(`Helper ${i} ex`, 10 - i, 'pokemon', 'Basic', `helper${i}`))
+    all.set(`helper${i}`, factsWith(['Colorless'], [['Colorless,Colorless', '30']], null, [DRAW]))
+  }
+  if (withHitter) {
+    rows.push(row('Hitter', 1, 'pokemon', 'Basic', 'hitter'))
+    all.set('hitter', factsWith(['Fighting'], [['Fighting,Colorless', '200']], null, []))
+  }
+  rows.push(row('Fighting Energy', 8, 'energy'))
+  return { rows, all }
+}
+
+test('a card nobody has looked up is UNKNOWN, never an attacker: an all-support list is not settled by its unchecked seventh', () => {
+  const { rows, all } = supportList(false)
+  const { facts, afterFirstBatch, unresolved } = resolveFacts(rows, all)
+  // With only the first batch's facts, the seventh support card could still be
+  // the deck's attacker, so the pick is not final (and is never cached).
+  assert.deepEqual(afterFirstBatch, ['Helper 7 ex'])
+  assert.equal(unresolved.length, 0, 'once looked up, the pick is final')
+  assert.equal(facts.size, 7)
+  const spec = deriveDeckArt({ deckId: 'sup', rows, facts })
+  assert.equal(spec.featured[0].name, 'Helper 1 ex', 'with no attacker at all, the strongest engine')
+})
+
+test('an attacker outside the first batch is looked up and featured, not passed over for the engines', () => {
+  const { rows, all } = supportList(true)
+  const { facts, afterFirstBatch, unresolved } = resolveFacts(rows, all)
+  assert.ok(afterFirstBatch.includes('Hitter') || afterFirstBatch.includes('Helper 7 ex'))
+  assert.equal(unresolved.length, 0)
+  assert.equal(deriveDeckArt({ deckId: 'sup', rows, facts }).featured[0].name, 'Hitter')
+  // Only cards that could be featured are fetched: a one-copy tech below the
+  // co-star cut-off stays unknown, and the pick is still final.
+  const r2 = [row('Big Hitter ex', 4, 'pokemon', 'Basic', 'big')]
+  const a2 = new Map<string, ArtCardFacts>([['big', factsWith(['Fighting'], [['Fighting,Colorless', '230']], null, [])]])
+  for (let i = 1; i <= 5; i++) {
+    r2.push(row(`Helper ${i} ex`, 3, 'pokemon', 'Basic', `h${i}`))
+    a2.set(`h${i}`, factsWith(['Colorless'], [['Colorless,Colorless', '30']], null, [DRAW]))
+  }
+  r2.push(row('Tech', 1, 'pokemon', 'Basic', 'tech'))
+  a2.set('tech', factsWith(['Fighting'], [['Fighting', '60']], null, []))
+  const res = resolveFacts(r2, a2)
+  assert.deepEqual(res.afterFirstBatch, [])
+  assert.equal(res.unresolved.length, 0)
+  assert.ok(!res.facts.has('tech'), 'the tech was never looked up')
+  assert.deepEqual(deriveDeckArt({ deckId: 't', rows: r2, facts: res.facts }).featured.map((c) => c.name), ['Big Hitter ex'])
+})
+
+test("a card's own full name beats another card's shortened alias: Zoroark / N's Zoroark ex", () => {
+  const titles = assignTitles(['Zoroark', "N's Zoroark ex"], "Zoroark / N's Zoroark ex")
+  assert.deepEqual(titles.get('Zoroark'), { start: 0, len: 7 })
+  assert.deepEqual(titles.get("N's Zoroark ex"), { start: 10, len: 14 }, 'not the first "Zoroark"')
+  const rows = [
+    row('Zorua', 4, 'pokemon', 'Basic', 'zorua'),
+    row('Zoroark', 2, 'pokemon', 'Stage1', 'zoroark'),
+    row("N's Zorua", 3, 'pokemon', 'Basic', 'nzorua'),
+    row("N's Zoroark ex", 3, 'pokemon', 'Stage1', 'nzoroark'),
+    row('Darkness Energy', 8, 'energy'),
+  ]
+  const f = new Map<string, ArtCardFacts>([
+    ['zoroark', factsWith(['Darkness'], [['Darkness,Colorless', '130']], 'Zorua', [])],
+    ['zorua', factsWith(['Darkness'], [['Darkness', '20']], null, [])],
+    ['nzoroark', factsWith(['Darkness'], [['Darkness,Colorless,Colorless', '200']], "N's Zorua", [])],
+    ['nzorua', factsWith(['Darkness'], [['Darkness', '20']], null, [])],
+  ])
+  const spec = deriveDeckArt({ deckId: 'z', deckName: "Zoroark / N's Zoroark ex", rows, facts: f })
+  assert.deepEqual(spec.featured.map((c) => c.name), ['Zoroark', "N's Zoroark ex"])
+  // The plain name inside another card's full name is not a claim on it...
+  assert.equal(assignTitles(['Zoroark', "N's Zoroark ex"], "N's Zoroark ex").get('Zoroark'), null)
+  // ...and an alias still counts where no card is named in full.
+  assert.deepEqual(assignTitles(['Hisuian Zoroark', "N's Zoroark ex"], 'Zoroark box').get('Hisuian Zoroark'), { start: 0, len: 7 })
 })

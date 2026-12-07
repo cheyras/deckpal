@@ -19,6 +19,7 @@ import {
   FACTS_FOR_TOP,
   deriveDeckArt,
   provisionalDeckArt,
+  factsStillNeeded,
   rankCandidates,
   type ArtCardFacts,
   type DeckArtSpec,
@@ -81,23 +82,35 @@ export async function buildDeckArt(qc: QueryClient, deck: DeckSummary): Promise<
     })
     const rows = detail.cards
     const strategyMd = detail.deck.strategyMd
-    const top = rankCandidates(rows, strategyMd, deck.name).slice(0, FACTS_FOR_TOP)
     const facts = new Map<string, ArtCardFacts>()
-    await Promise.all(
-      top.map(async (c) => {
-        try {
-          const r = await qc.fetchQuery<CardDetailResponse>({
-            queryKey: ['card', c.cardId],
-            queryFn: ({ signal }) => api.card(c.cardId, signal),
-            staleTime: CARD_STALE_MS,
-          })
-          facts.set(c.cardId, toFacts(r))
-        } catch {
-          // a missing lookup degrades that candidate to its row-only score
-        }
-      }),
-    )
+    const failed = new Set<string>()
+    const fetchFacts = (cards: readonly { cardId: string }[]) =>
+      Promise.all(
+        cards.map(async (c) => {
+          try {
+            const r = await qc.fetchQuery<CardDetailResponse>({
+              queryKey: ['card', c.cardId],
+              queryFn: ({ signal }) => api.card(c.cardId, signal),
+              staleTime: CARD_STALE_MS,
+            })
+            facts.set(c.cardId, toFacts(r))
+          } catch {
+            // a failed lookup leaves that card UNKNOWN, and the spec incomplete
+            failed.add(c.cardId)
+          }
+        }),
+      )
     const base = { deckId: deck.id, deckName: deck.name, glcType: deck.glcType, rows, strategyMd, facts }
+    // The pre-score's top few first, in one batch; then any other card that
+    // could still be featured (an all-support list's seventh Pokémon) until the
+    // pick no longer depends on a card nobody has looked up.
+    await fetchFacts(rankCandidates(rows, strategyMd, deck.name).slice(0, FACTS_FOR_TOP))
+    for (;;) {
+      const need = factsStillNeeded(base).filter((c) => !facts.has(c.cardId) && !failed.has(c.cardId))
+      if (need.length === 0) break
+      await fetchFacts(need)
+    }
+    const resolved = failed.size === 0 && factsStillNeeded(base).length === 0
     const first = deriveDeckArt(base).featured[0]
     // A grey artwork legitimately has no colour; only a failed READ is incomplete.
     const sample = first ? await sampleArtSwatch(first.low) : { read: true, color: null }
@@ -106,7 +119,7 @@ export async function buildDeckArt(qc: QueryClient, deck: DeckSummary): Promise<
     // so the tile is dressed in one paint rather than piece by piece.
     const d = screenDensity()
     await preloadArt([artUrl(spec.art.box, d), artUrl(spec.art.backdrop, d)])
-    return { spec, complete: facts.size === top.length && sample.read }
+    return { spec, complete: resolved && sample.read }
   })
 }
 

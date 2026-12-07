@@ -250,31 +250,83 @@ export interface TitleSpan {
 const REGIONAL = /^(Alolan|Galarian|Hisuian|Paldean|Mega)\s+/i
 const OWNER_PREFIX = /^[\p{L}\p{N}.\- ]+?['’]s\s+/u
 
-/**
- * Where the deck's own name names this Pokémon, or null. The card's full name
- * counts, and so do the shorter forms a player writes in a deck name: without
- * the rule-box tag ("Gengar" for Gengar ex), the trainer's possessive
- * ("Roserade" for Cynthia's Roserade), the regional form ("Zoroark") or
- * "Mega" ("Lucario" for Mega Lucario ex).
- * Whole words only, so "Pidgeot" is not found inside "Pidgeotto".
- */
-export function titleSpan(name: string, deckName: string | null | undefined): TitleSpan | null {
-  if (!deckName) return null
+interface TitleMatch extends TitleSpan {
+  /** the card's own name, with or without its rule-box tag — not a shortened alias */
+  explicit: boolean
+}
+
+/** Every whole-word occurrence of a Pokémon's name forms in the deck name. */
+function titleMatches(name: string, deckName: string): TitleMatch[] {
   const full = name.trim()
-  const forms = new Set<string>([full])
-  for (const f of [...forms]) forms.add(f.replace(RULE_BOX_SUFFIX, ''))
+  // Explicit: the name as printed, or without the rule-box tag ("Gengar" for
+  // Gengar ex) — the way players write card names. Aliases: also without the
+  // trainer's possessive ("Roserade" for Cynthia's Roserade), the regional form
+  // ("Zoroark" for Hisuian Zoroark) or "Mega" ("Lucario" for Mega Lucario ex).
+  const explicit = new Set<string>([full, full.replace(RULE_BOX_SUFFIX, '')])
+  const forms = new Set<string>(explicit)
   for (const f of [...forms]) forms.add(f.replace(OWNER_PREFIX, ''))
   for (const f of [...forms]) forms.add(f.replace(REGIONAL, ''))
-  let best: TitleSpan | null = null
+  const out: TitleMatch[] = []
   for (const f of forms) {
     if (f.length < 3) continue
     const esc = f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const m = new RegExp(`(^|[^\\p{L}\\p{N}])(${esc})(?=$|[^\\p{L}\\p{N}])`, 'iu').exec(deckName)
-    if (!m) continue
-    const span = { start: m.index + m[1].length, len: m[2].length }
-    if (!best || span.start < best.start || (span.start === best.start && span.len > best.len)) best = span
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${esc})(?=$|[^\\p{L}\\p{N}])`, 'giu')
+    for (let m = re.exec(deckName); m; m = re.exec(deckName)) {
+      out.push({ start: m.index + m[1].length, len: m[2].length, explicit: explicit.has(f) })
+      re.lastIndex = m.index + m[1].length + 1
+    }
+  }
+  return out
+}
+
+const earliest = (spans: readonly TitleSpan[]): TitleSpan | null => {
+  let best: TitleSpan | null = null
+  for (const s of spans) {
+    if (!best || s.start < best.start || (s.start === best.start && s.len > best.len)) best = { start: s.start, len: s.len }
   }
   return best
+}
+const spanOverlaps = (a: TitleSpan, b: TitleSpan) => a.start < b.start + b.len && b.start < a.start + a.len
+const within = (a: TitleSpan, b: TitleSpan) => a.start >= b.start && a.start + a.len <= b.start + b.len && a.len < b.len
+
+/**
+ * Where the deck's own name names each of these Pokémon (null: it doesn't).
+ * Whole words only, so "Pidgeot" is not found inside "Pidgeotto".
+ *
+ * A card's EXPLICIT name (as printed, or without its rule-box tag) always wins
+ * over another card's shortened ALIAS: in "Zoroark / N's Zoroark ex" the first
+ * "Zoroark" is the plain Zoroark, and N's Zoroark ex is the one later in the
+ * title, not a second claim on the first. So:
+ *   1. explicit matches are kept, except one lying inside another card's longer
+ *      explicit match (the "Zoroark" inside "N's Zoroark ex");
+ *   2. a card with a kept explicit match is placed at its earliest one;
+ *   3. any other card falls back to its aliases, but only where they overlap no
+ *      kept explicit match.
+ */
+export function assignTitles(names: readonly string[], deckName: string | null | undefined): Map<string, TitleSpan | null> {
+  const out = new Map<string, TitleSpan | null>()
+  if (!deckName) {
+    for (const n of names) out.set(n, null)
+    return out
+  }
+  const all = names.map((n) => ({ name: n, matches: titleMatches(n, deckName) }))
+  const explicitAll = all.flatMap((a) => a.matches.filter((m) => m.explicit).map((m) => ({ owner: a.name, m })))
+  const kept = explicitAll.filter(({ owner, m }) => !explicitAll.some((o) => o.owner !== owner && within(m, o.m)))
+  for (const { name, matches } of all) {
+    const mine = kept.filter((k) => k.owner === name).map((k) => k.m)
+    if (mine.length) {
+      out.set(name, earliest(mine))
+      continue
+    }
+    const aliases = matches.filter((m) => !m.explicit && !kept.some((k) => spanOverlaps(m, k.m)))
+    out.set(name, earliest(aliases))
+  }
+  return out
+}
+
+/** Where the deck's name names this one Pokémon, or null (see assignTitles). */
+export function titleSpan(name: string, deckName: string | null | undefined): TitleSpan | null {
+  return assignTitles([name], deckName).get(name) ?? null
 }
 
 export interface Candidate {
@@ -312,10 +364,11 @@ export function rankCandidates(
       if (r.quantity > prev.best.quantity) prev.best = r
     }
   }
+  const titles = assignTitles([...byName.values()].map((v) => v.best.name), deckName)
   const out: Candidate[] = []
   for (const { best, copies } of byName.values()) {
     const mentions = mentionCount(best.name, strategyMd)
-    const title = titleSpan(best.name, deckName)
+    const title = titles.get(best.name) ?? null
     // A Pokémon the deck is named after always gets its catalog facts.
     const preScore =
       copies *
@@ -359,6 +412,12 @@ export interface ScoredCandidate extends Candidate {
   preEvolution: boolean
   /** an Ability engine with an incidental attack (see isEngine) — never featured while there is an attacker */
   engine: boolean
+  /**
+   * attacker, engine, or UNKNOWN: no catalog facts yet, so nobody can say. An
+   * unknown is never taken for an attacker; the caller fetches facts for every
+   * unknown that could be featured (factsStillNeeded) before the final pick.
+   */
+  role: 'attacker' | 'engine' | 'unknown'
 }
 
 type ArtAttack = ArtCardFacts['attacks'][number]
@@ -483,7 +542,8 @@ export function scoreCandidates(
       align *
       support *
       (1 + 0.12 * Math.min(c.mentions, 5))
-    return { ...c, score, preEvolution: pre.has(nameKey(c.name)), engine }
+    const role = !f ? 'unknown' : engine ? 'engine' : 'attacker'
+    return { ...c, score, preEvolution: pre.has(nameKey(c.name)), engine, role }
   })
 }
 
@@ -510,13 +570,27 @@ const overlaps = (a: TitleSpan, b: TitleSpan) => a.start < b.start + b.len && b.
  * A pre-evolution is never featured over its own line, named or not.
  */
 export function pickFeatured(scored: readonly ScoredCandidate[]): ScoredCandidate[] {
+  return pick(scored, false)
+}
+
+/**
+ * The candidates with no facts yet that COULD be featured: the ones the pick
+ * would choose if every unknown turned out to be an attacker. Until this is
+ * empty the pick is not final — fetch their facts and derive again.
+ */
+export function unresolvedCandidates(scored: readonly ScoredCandidate[]): ScoredCandidate[] {
+  return pick(scored, true).filter((c) => c.role === 'unknown')
+}
+
+function pick(scored: readonly ScoredCandidate[], unknownMayAttack: boolean): ScoredCandidate[] {
   const evolved = scored.filter((c) => !c.preEvolution)
   if (evolved.length === 0) return []
   const byScore = (a: ScoredCandidate, b: ScoredCandidate) => b.score - a.score || a.name.localeCompare(b.name)
+  const attacks = (c: ScoredCandidate) => c.role === 'attacker' || (unknownMayAttack && c.role === 'unknown')
 
   const picked: ScoredCandidate[] = []
   const named = evolved
-    .filter((c): c is ScoredCandidate & { title: TitleSpan } => c.title != null && !c.engine)
+    .filter((c): c is ScoredCandidate & { title: TitleSpan } => c.title != null && attacks(c))
     .sort((a, b) => a.title.start - b.title.start || b.title.len - a.title.len || byScore(a, b))
   for (const c of named) {
     if (picked.some((p) => p.title && overlaps(p.title, c.title))) continue
@@ -525,9 +599,12 @@ export function pickFeatured(scored: readonly ScoredCandidate[]): ScoredCandidat
   }
 
   const rest = evolved.filter((c) => !picked.includes(c))
-  const attackers = rest.filter((c) => !c.engine).sort(byScore)
+  const attackers = rest.filter(attacks).sort(byScore)
   if (picked.length === 0) {
-    const pool = attackers.length ? attackers : rest.slice().sort(byScore)
+    // No attacker known: a card we know nothing about (a failed lookup) before
+    // a known engine — that result is never cached — and an engine last.
+    const unknown = rest.filter((c) => c.role === 'unknown').sort(byScore)
+    const pool = attackers.length ? attackers : unknown.length ? unknown : rest.slice().sort(byScore)
     const first = pool[0]
     picked.push(first)
     const second = attackers.find((c) => c !== first)
@@ -791,6 +868,15 @@ export interface DeriveInput {
   facts: ReadonlyMap<string, ArtCardFacts>
   /** colour sampled from the main attacker's art, if it could be read */
   artSwatch?: Oklch | null
+}
+
+/**
+ * The candidates whose catalog facts the pick still needs (see
+ * unresolvedCandidates). Empty means the featured cards are final.
+ */
+export function factsStillNeeded(input: Pick<DeriveInput, 'rows' | 'strategyMd' | 'deckName' | 'facts'>): Candidate[] {
+  const candidates = rankCandidates(input.rows, input.strategyMd, input.deckName)
+  return unresolvedCandidates(scoreCandidates(candidates, input.facts, energyCardWeights(input.rows)))
 }
 
 export function deriveDeckArt(input: DeriveInput): DeckArtSpec {
