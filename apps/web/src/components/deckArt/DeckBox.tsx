@@ -1,7 +1,7 @@
 // The deck-box scene: a studio, a deck box seen at three-quarters with the
 // deck's name printed on it, its energy types on a label band, and the deck's
-// featured Pokémon standing in front. Everything it draws comes from a
-// DeckArtSpec (derive.ts) plus the deck's name and id.
+// featured Pokémon (up to two attackers and a support) standing in front.
+// Everything it draws comes from a DeckArtSpec (derive.ts) plus the deck's name and id.
 //
 // THE STRUCTURE (unchanged from pass 1, and still the cheapest one): the box is
 // flat polygons in one inline SVG, front face square-on, so its artwork, title
@@ -51,19 +51,28 @@ interface Slot {
   x: number
   bottom: number
   h: number
-  slot: 'main' | 'co'
+  slot: 'main' | 'co' | 'support'
 }
 // Two cards fanned in front of the box's lower-left corner; the main attacker
 // is in front, standing a touch further forward (lower) than the box. They
 // stop short of the title zone, so the name is never hidden behind a card.
+// The second card is the co-star attacker or, with none, the support.
 const TWO: [Slot, Slot] = [
   { x: 80, bottom: 166, h: 102, slot: 'main' },
   { x: 44, bottom: 161, h: 92, slot: 'co' },
 ]
+// Three: the same fan, a step smaller, with the support furthest back (higher
+// on the floor), smallest and turned furthest, so its upper half — the art and
+// the name — fans out above and beside the co-star.
+const THREE: [Slot, Slot, Slot] = [
+  { x: 82, bottom: 166, h: 100, slot: 'main' },
+  { x: 48, bottom: 161, h: 90, slot: 'co' },
+  { x: 22, bottom: 155, h: 80, slot: 'support' },
+]
 const ONE: Slot = { x: 82, bottom: 166, h: 104, slot: 'main' }
 const CARD_W_PER_H = 63 / 88
 /** Right edge of the front card, where the box face comes back into view. */
-const CARDS_RIGHT = Math.max(TWO[0].x + TWO[0].h * CARD_W_PER_H, ONE.x + ONE.h * CARD_W_PER_H)
+const CARDS_RIGHT = Math.max(...[TWO[0], THREE[0], ONE].map((s) => s.x + s.h * CARD_W_PER_H))
 const CLEAR = CARDS_RIGHT - FX + 2.5 // face-local x the cards leave clear
 
 const pct = (n: number, of: number) => `${((n / of) * 100).toFixed(3)}%`
@@ -177,16 +186,15 @@ export function DeckBoxArt({
 }) {
   const raw = useId()
   const id = 'da' + raw.replace(/[^a-zA-Z0-9_-]/g, '')
-  const featured = spec.featured
-  const slots: Slot[] = featured.length >= 2 || pending ? TWO : featured.length === 1 ? [ONE] : []
+  // [main, co-star?, support?]; while pending (nothing known yet), two card backs.
+  const featured = spec.featured.slice(0, 3)
+  const slots: readonly Slot[] =
+    featured.length === 3 ? THREE : featured.length === 2 || pending ? TWO : featured.length === 1 ? [ONE] : []
   const shift = slots.length ? 0 : SOLO_SHIFT
-  const cards: Array<{ card: FeaturedCard | null; slot: Slot }> =
-    slots.length === 2
-      ? [
-          { card: featured[1] ?? null, slot: TWO[1] },
-          { card: featured[0] ?? null, slot: TWO[0] },
-        ]
-      : slots.map((slot) => ({ card: featured[0] ?? null, slot }))
+  // Painted back to front: the last slot is the furthest back.
+  const cards: Array<{ card: FeaturedCard | null; slot: Slot }> = slots
+    .map((slot, i) => ({ card: featured[i] ?? null, slot }))
+    .reverse()
 
   const density = screenDensity()
   const boxArt = near && dressed ? artUrl(spec.art.box, density) : null

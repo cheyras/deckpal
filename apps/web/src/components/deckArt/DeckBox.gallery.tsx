@@ -5,7 +5,19 @@
  * get — with each choice the deck would make automatically exposed as a knob.
  */
 import { DeckBoxArt } from './DeckBox'
-import { BACKDROP_VARIANTS, BOX_ART_VARIANTS, DECK_STYLES, ENERGY_TYPES, STUDIO_FOR_STYLE, derivePalette, type DeckArtSpec, type DeckStyle, type EnergyType } from './derive'
+import {
+  BACKDROP_VARIANTS,
+  BOX_ART_VARIANTS,
+  DECK_STYLES,
+  DERIVE_VERSION,
+  ENERGY_TYPES,
+  STUDIO_FOR_STYLE,
+  derivePalette,
+  type DeckArtSpec,
+  type DeckStyle,
+  type EnergyType,
+  type FeaturedCard,
+} from './derive'
 import { TREATMENTS, type TreatmentId } from './title'
 import type { GalleryMeta } from '../../routes/design/galleryTypes'
 
@@ -29,16 +41,21 @@ function standInCard(art: [string, string]): string {
 
 const ATTACKER = standInCard(['#f08a3c', '#9c2f1c'])
 const PARTNER = standInCard(['#5fb3a8', '#5a3a8c'])
-const CARDS = [
-  { cardId: 'gallery-1', name: 'Stand-in attacker', low: ATTACKER, high: ATTACKER },
-  { cardId: 'gallery-2', name: 'Stand-in partner', low: PARTNER, high: PARTNER },
+const SUPPORT = standInCard(['#e8d35a', '#3f7d3a'])
+const CARDS: FeaturedCard[] = [
+  { cardId: 'gallery-1', name: 'Stand-in attacker', low: ATTACKER, high: ATTACKER, role: 'attacker' },
+  { cardId: 'gallery-2', name: 'Stand-in partner', low: PARTNER, high: PARTNER, role: 'attacker' },
+  { cardId: 'gallery-3', name: 'Stand-in support', low: SUPPORT, high: SUPPORT, role: 'support' },
 ]
 
 interface PreviewProps {
   name: string
   primary: EnergyType
   secondary: EnergyType | 'none'
+  /** 0–3 featured cards: attacker, partner attacker, support */
   cards: number
+  /** with two cards, the second is the support rather than a partner attacker */
+  supportOnly: boolean
   style: DeckStyle
   boxVariant: (typeof BOX_ART_VARIANTS)[number]
   studioVariant: (typeof BACKDROP_VARIANTS)[number]
@@ -46,11 +63,13 @@ interface PreviewProps {
   pending: boolean
 }
 
-function DeckBoxPreview({ name, primary, secondary, cards, style, boxVariant, studioVariant, treatment, pending }: PreviewProps) {
+function DeckBoxPreview({ name, primary, secondary, cards, supportOnly, style, boxVariant, studioVariant, treatment, pending }: PreviewProps) {
+  const n = Math.max(0, Math.min(3, cards))
+  const featured = supportOnly && n === 2 ? [CARDS[0], CARDS[2]] : CARDS.slice(0, n)
   const types: EnergyType[] = secondary === 'none' || secondary === primary ? [primary] : [primary, secondary]
   const spec: DeckArtSpec = {
-    v: 2,
-    featured: CARDS.slice(0, Math.max(0, Math.min(2, cards))),
+    v: DERIVE_VERSION,
+    featured,
     types,
     palette: derivePalette(types, null),
     style,
@@ -64,19 +83,22 @@ function DeckBoxPreview({ name, primary, secondary, cards, style, boxVariant, st
   )
 }
 
-const base: PreviewProps = { name: 'Charizard Pidgeot', primary: 'Fire', secondary: 'none', cards: 1, style: 'power', boxVariant: 'a', studioVariant: 'a', treatment: 'arcade', pending: false }
+const base: PreviewProps = { name: 'Charizard Pidgeot', primary: 'Fire', secondary: 'none', cards: 1, supportOnly: false, style: 'power', boxVariant: 'a', studioVariant: 'a', treatment: 'arcade', pending: false }
 
 export default {
   name: 'DeckBoxArt',
   source: 'apps/web/src/components/deckArt/DeckBox.tsx',
   section: 'component',
   description:
-    "The /decks tile art: a studio-lit deck box with generated panel art in its leading energy type (recoloured by gradient map), the deck's name in one of seven title treatments, its energy types on the label band, and the main attackers in front, in a generated studio chosen by how the deck plays. Live tiles show the real card art and take colour from it; this preview draws stand-in cards and skips that sampling.",
+    "The /decks tile art: a studio-lit deck box with generated panel art in its leading energy type (recoloured by gradient map), the deck's name in one of seven title treatments, its energy types on the label band, and up to three featured Pokémon in front (the main attacker, a co-star attacker, the deck's support, furthest back), in a generated studio chosen by how the deck plays. Live tiles show the real card art and take colour from it; this preview draws stand-in cards and skips that sampling.",
   component: DeckBoxPreview,
   defaults: base,
   variants: [
     { label: 'arcade · power · Fire', props: base },
     { label: 'varsity · power · Lightning', props: { ...base, name: 'Miraidon Iron Hands', primary: 'Lightning', style: 'power', boxVariant: 'a', studioVariant: 'b', treatment: 'varsity', cards: 2 } },
+    { label: 'three cards: attackers + support', props: { ...base, name: 'Mega Charizard X / Oricorio', cards: 3, studioVariant: 'c', treatment: 'arcade' } },
+    { label: 'attacker + support', props: { ...base, name: 'Mega Sharpedo ex / Munkidori', primary: 'Darkness', cards: 2, supportOnly: true, boxVariant: 'b', treatment: 'stencil' } },
+    { label: 'three cards, long name', props: { ...base, name: 'Alakazam / Froslass / Munkidori', primary: 'Psychic', secondary: 'Darkness', style: 'swarm', cards: 3, treatment: 'foil' } },
     { label: 'crest · engine · Psychic', props: { ...base, name: 'Gardevoir', primary: 'Psychic', style: 'engine', boxVariant: 'b', studioVariant: 'b', treatment: 'crest' } },
     { label: 'foil · balanced · Metal', props: { ...base, name: 'Gholdengo', primary: 'Metal', style: 'balanced', boxVariant: 'b', studioVariant: 'a', treatment: 'foil' } },
     { label: 'serif · control · Water', props: { ...base, name: 'Palkia & Friends', primary: 'Water', style: 'control', boxVariant: 'a', studioVariant: 'a', treatment: 'serif' } },
@@ -91,7 +113,8 @@ export default {
     name: { kind: 'text' },
     primary: { kind: 'select', options: ENERGY_TYPES },
     secondary: { kind: 'select', options: ['none', ...ENERGY_TYPES] },
-    cards: { kind: 'number', min: 0, max: 2, step: 1 },
+    cards: { kind: 'number', min: 0, max: 3, step: 1 },
+    supportOnly: { kind: 'boolean' },
     style: { kind: 'select', options: DECK_STYLES },
     boxVariant: { kind: 'select', options: BOX_ART_VARIANTS },
     studioVariant: { kind: 'select', options: BACKDROP_VARIANTS },

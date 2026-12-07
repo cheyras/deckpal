@@ -18,7 +18,8 @@ first Pokémon unless a cover had been set, and the web app has no way to set on
 owner wants the tile to say what the deck is:
 
 - **The box:** a small 3D deck box, with graphics driven by the deck's contents.
-- **The cards:** the main attackers, standing in front of the box.
+- **The cards:** the main attackers and the deck's main support Pokémon (up to three),
+  standing in front of the box.
 - **The energy:** the deck's energy types, printed on the box.
 - **The art:** our own abstract artwork on the box, coloured by the deck.
 - **The backdrop:** a studio backdrop, also coloured by the deck.
@@ -95,7 +96,7 @@ shifts. All sizes are in container units of the art box, so no script measures a
 
 `derive.ts` is pure and deterministic, and is unit-tested.
 
-- **Featured cards (the main attackers).** Every Pokémon in the list is a candidate, with
+- **Featured cards (up to two attackers and a support).** Every Pokémon in the list is a candidate, with
   printings folded by name. Each candidate is scored on six things:
   - **copies in its evolution line:** a pre-evolution counts half, and is then never
     featured itself;
@@ -107,8 +108,13 @@ shifts. All sizes are in container units of the art box, so no script measures a
     of the Pidgeot ex that searches for it;
   - **strategy-guide mentions:** how often the deck's guide names the card.
 
-  An Ability-led Pokémon whose attack does under 90 damage is marked as engine, not
-  attacker. A second card is shown only when it scores at least half of the first.
+  Pokémon the deck's own name names come first, in the name's order. A Pokémon with an
+  activated Ability whose best attack is a flat number under 150 is marked as engine,
+  not attacker, and never takes an attacker's slot. A second attacker is shown only when
+  it scores at least 30% of the first. The third slot is the SUPPORT: an engine the
+  deck's name names, else the best-scoring engine the deck runs at least two of (a
+  one-copy tech never shows). See `derive.ts`'s header and the 2026-12-06 decision
+  *Deck boxes feature a support Pokémon as a third card*.
 - **Energy types.** Energy cards count once per copy, by the type named on the card;
   untyped special energy counts nothing. The featured attackers' attack costs count twice
   per symbol, and the main attacker's best attack counts again. That is why Raging Bolt

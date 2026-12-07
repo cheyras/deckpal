@@ -86,6 +86,11 @@
 .da-card[data-slot='co'] {
   rotate: -12deg;
 }
+/* The support stands furthest back and is turned furthest, so the fan opens at
+   the top and its art shows above and beside the co-star's. */
+.da-card[data-slot='support'] {
+  rotate: -17deg;
+}
 .da-card[data-loaded] {
   border-color: transparent;
 }
@@ -125,6 +130,9 @@
   .da-root[data-arrived] .da-card + .da-card {
     animation-delay: 60ms;
   }
+  .da-root[data-arrived] .da-card + .da-card + .da-card {
+    animation-delay: 120ms;
+  }
   .da-root[data-arrived] .da-energy {
     animation: da-fade var(--duration-slower) var(--ease-standard) backwards;
   }
@@ -154,5 +162,9 @@
   .da-host:hover .da-card[data-slot='co'],
   .da-host:focus-visible .da-card[data-slot='co'] {
     rotate: -15deg;
+  }
+  .da-host:hover .da-card[data-slot='support'],
+  .da-host:focus-visible .da-card[data-slot='support'] {
+    rotate: -19deg;
   }
 }
