@@ -218,6 +218,33 @@ if (missing.length) {
   process.exit(1)
 }
 
+// ---- gate two (b): the generated deck-box art must be in the build ----------
+//
+// artAssets.ts finds the art with `import.meta.glob('./art/*.webp')`. A glob
+// that matches nothing is not an error to Vite: it compiles to an empty object,
+// the build is green, and every deck box draws its plain fallback. That is
+// exactly what shipped in #411: .gitignore had the negation for art/*.webp but
+// .vercelignore did not, so the Vercel upload had no art and production had
+// none for a week. The provenance manifest (a .json, so it always uploads)
+// lists every asset, so a missing one is named here, by id.
+const DECK_ART_MANIFEST = join(HERE, '..', 'src', 'components', 'deckArt', 'art', 'MANIFEST.json')
+{
+  const ids = JSON.parse(readFileSync(DECK_ART_MANIFEST, 'utf8')).assets.map((a) => a.id)
+  const assetsDir = join(DIST, 'assets')
+  const built = existsSync(assetsDir) ? readdirSync(assetsDir).filter((f) => f.endsWith('.webp')) : []
+  const missingArt = ids.filter((id) => !built.some((f) => f.startsWith(`${id}@`)))
+  if (ids.length === 0 || missingArt.length) {
+    console.error('\ncheck-precache FAILED: generated deck-box art is not in the build:\n')
+    console.error(`  missing ${missingArt.length} of ${ids.length}: ${missingArt.join(', ')}`)
+    console.error(
+      '\nThe art lives in apps/web/src/components/deckArt/art/*.webp. Both .gitignore and ' +
+        '.vercelignore carry a blanket *.webp rule; each needs the negation for that directory, ' +
+        'or the deploy has no art and every deck box is plain.\n',
+    )
+    process.exit(1)
+  }
+}
+
 // ---- gate three: the document's critical path must not carry the character --
 //
 // Everything `index.html` names directly is fetched before the app can render:

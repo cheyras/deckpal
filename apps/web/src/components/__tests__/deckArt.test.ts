@@ -4,16 +4,20 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   DERIVE_VERSION,
+  SCALING_FLOOR,
+  attackValue,
   costSymbols,
   damageValue,
   deriveDeckArt,
   derivePalette,
   energyTypeFromName,
   hashString,
+  isEngine,
   mentionCount,
   provisionalDeckArt,
   quantizeSwatch,
   rankCandidates,
+  titleSpan,
   TYPE_COLORS,
   type ArtCardFacts,
   type ArtCardRow,
@@ -323,6 +327,7 @@ test('cached specs are keyed by deck state and pruned with the deck list', () =>
   const k = artKey(deck)
   assert.notEqual(artKey({ ...deck, version: 4 }), k)
   assert.notEqual(artKey({ ...deck, totalCount: 59 }), k)
+  assert.notEqual(artKey({ ...deck, name: 'Renamed' }), k, 'a rename can change the featured Pokémon')
   const spec = provisionalDeckArt('a')
   writeSpec('a', k, spec)
   assert.deepEqual(readSpec('a', k), spec)
@@ -332,4 +337,111 @@ test('cached specs are keyed by deck state and pruned with the deck list', () =>
   writeSpec('b', k, spec)
   clearSpecs()
   assert.equal(readSpec('b', k), null, 'sign-out forgets every deck')
+})
+
+// ── featured Pokémon: the owner's 2026-12-06 review ──────────────────────────
+
+const ability = (effect: string) => ({ effect })
+const factsWith = (
+  types: string[],
+  attacks: [string | null, string | null, string?][],
+  evolvesFrom: string | null,
+  abilities: { effect: string }[],
+): ArtCardFacts => ({ types, evolvesFrom, attacks: attacks.map(([cost, damage, effect]) => ({ cost, damage, effect: effect ?? null })), abilities })
+
+const RUN_AWAY_DRAW = ability('Once during your turn, you may draw 3 cards. If you drew any cards in this way, shuffle this Pokémon and all attached cards into your deck.')
+const HIDE_N_SNEAK = ability("As long as this Pokémon is on your Bench, prevent all effects of attacks used by your opponent's Pokémon done to this Pokémon.")
+
+/** A Hide 'n' Sneak list: Dhelmise hits, Banette and Sinistcha are the Hide 'n' Sneak bodies, Dudunsparce draws. */
+function hideNSneak() {
+  const rows = [
+    row('Dhelmise', 4, 'pokemon', 'Basic', 'dhelmise'),
+    row('Shuppet', 4, 'pokemon', 'Basic', 'shuppet'),
+    row('Banette', 3, 'pokemon', 'Stage1', 'banette'),
+    row('Dunsparce', 4, 'pokemon', 'Basic', 'dunsparce'),
+    row('Dudunsparce', 4, 'pokemon', 'Stage1', 'dudunsparce'),
+    row('Fezandipiti ex', 1, 'pokemon', 'Basic', 'fez'),
+    row('Psychic Energy', 8, 'energy'),
+  ]
+  const f = new Map<string, ArtCardFacts>([
+    ['dhelmise', factsWith(['Psychic'], [['Psychic', '30+', "If you have 4 or more Pokémon that have the Hide 'n' Sneak Ability in your discard pile, this attack does 140 more damage."]], null, [])],
+    ['banette', factsWith(['Psychic'], [['Psychic', '80']], 'Shuppet', [HIDE_N_SNEAK])],
+    ['shuppet', factsWith(['Psychic'], [['Psychic', '10']], null, [HIDE_N_SNEAK])],
+    ['dudunsparce', factsWith(['Colorless'], [['Colorless,Colorless,Colorless', '90']], 'Dunsparce', [RUN_AWAY_DRAW])],
+    ['dunsparce', factsWith(['Colorless'], [['Colorless', '10'], ['Colorless,Colorless', '30']], null, [])],
+    ['fez', factsWith(['Darkness'], [['Colorless,Colorless,Colorless', null, "This attack does 100 damage to 1 of your opponent's Pokémon."]], null, [ability('Once during your turn, if any of your Pokémon were Knocked Out …, you may draw 3 cards.')])],
+  ])
+  return { rows, facts: f }
+}
+
+test("a scaling attack counts as what it grows to; a no-number attack that places damage still counts", () => {
+  assert.equal(attackValue({ cost: 'Psychic', damage: '30+', effect: 'If … this attack does 140 more damage.' }), 170)
+  assert.equal(attackValue({ cost: 'Fighting', damage: '10+', effect: 'This attack does 30 more damage for each Energy attached.' }), SCALING_FLOOR)
+  assert.equal(attackValue({ cost: 'Psychic', damage: null, effect: "Place 2 damage counters on your opponent's Active Pokémon for each card in your hand." }), SCALING_FLOOR)
+  assert.equal(attackValue({ cost: 'Colorless', damage: null, effect: 'Search your deck for a card and put it into your hand.' }), 0)
+  assert.equal(attackValue({ cost: 'Colorless', damage: '90', effect: null }), 90)
+})
+
+test('an engine is an activated Ability with a flat, small attack; a passive Ability or a big or scaling attack is not', () => {
+  assert.equal(isEngine(hideNSneak().facts.get('dudunsparce')!), true, 'Run Away Draw + a flat 90')
+  assert.equal(isEngine(hideNSneak().facts.get('fez')!), true, 'Flip the Script + a 100 snipe')
+  assert.equal(isEngine(hideNSneak().facts.get('banette')!), false, "Hide 'n' Sneak is passive")
+  assert.equal(isEngine(factsWith(['Darkness'], [['Darkness,Darkness', '160']], 'Haunter', [ability('Whenever your opponent attaches an Energy card …, put 2 damage counters on that Pokémon.')])), false, "Gengar ex's Gnawing Curse is passive")
+  assert.equal(isEngine(factsWith(['Psychic'], [['Psychic', null, "Place 2 damage counters on your opponent's Active Pokémon for each card in your hand."]], 'Kadabra', [ability('Once during your turn, when you play this Pokémon from your hand to evolve 1 of your Pokémon, you may draw 3 cards.')])), false, "Alakazam's attack scales")
+  assert.equal(isEngine(factsWith(['Lightning'], [['Lightning,Lightning,Colorless', '220']], null, [ability('Once during your turn, you may search your deck …')])), false, 'Miraidon ex hits for 220')
+})
+
+test("the deck's name names its attackers, in order, and is matched the way players write it", () => {
+  assert.deepEqual(titleSpan('Gengar ex', 'Gengar ex / Bastiodon'), { start: 0, len: 9 })
+  assert.deepEqual(titleSpan('Bastiodon', 'Gengar ex / Bastiodon'), { start: 12, len: 9 })
+  assert.deepEqual(titleSpan('Dhelmise', "Hide 'n' Sneak (Dhelmise)"), { start: 16, len: 8 })
+  assert.ok(titleSpan('Mega Lucario ex', 'Lucario Dudunsparce'))
+  assert.ok(titleSpan("Cynthia's Roserade", "Cynthia's Garchomp ex / Roserade"))
+  assert.ok(titleSpan('Hisuian Zoroark', 'Zoroark box'))
+  assert.equal(titleSpan('Pidgeot ex', 'Pidgeotto toolbox'), null, 'whole words only')
+  assert.equal(titleSpan('Dudunsparce', 'Fox Storm'), null)
+  assert.equal(titleSpan('Gengar ex', null), null)
+})
+
+test("Hide 'n' Sneak (Dhelmise): Dhelmise first, then a real attacker — never the Dudunsparce that draws", () => {
+  const { rows, facts: f } = hideNSneak()
+  const spec = deriveDeckArt({ deckId: 'hns', deckName: "Hide 'n' Sneak (Dhelmise)", rows, facts: f })
+  assert.deepEqual(spec.featured.map((c) => c.name), ['Dhelmise', 'Banette'])
+  // Unnamed, the draw engine still never takes a slot, however many copies it has.
+  const plain = deriveDeckArt({ deckId: 'hns', rows, facts: f })
+  assert.ok(!plain.featured.some((c) => /Dudunsparce|Dunsparce|Fezandipiti|Shuppet/.test(c.name)), plain.featured.map((c) => c.name).join(', '))
+  assert.ok(plain.featured.some((c) => c.name === 'Dhelmise'), 'the 170-damage attacker is on the box')
+})
+
+test('Gengar ex / Bastiodon: the name puts Bastiodon beside Gengar ex, and in that order', () => {
+  const rows = [
+    row('Gastly', 4, 'pokemon', 'Basic', 'gastly'),
+    row('Haunter', 2, 'pokemon', 'Stage1', 'haunter'),
+    row('Gengar ex', 3, 'pokemon', 'Stage2', 'gengar'),
+    row('Shieldon', 1, 'pokemon', 'Stage1', 'shieldon'),
+    row('Bastiodon', 2, 'pokemon', 'Stage2', 'bastiodon'),
+    row('Munkidori', 2, 'pokemon', 'Basic', 'munki'),
+    row('Darkness Energy', 8, 'energy'),
+  ]
+  const f = new Map<string, ArtCardFacts>([
+    ['gengar', factsWith(['Darkness'], [['Darkness,Darkness', '160']], 'Haunter', [ability('Whenever your opponent attaches an Energy card from their hand to 1 of their Pokémon, put 2 damage counters on that Pokémon.')])],
+    ['haunter', factsWith(['Darkness'], [['Darkness,Darkness', '30']], 'Gastly', [])],
+    ['gastly', factsWith(['Darkness'], [['Darkness,Darkness', '30']], null, [])],
+    ['bastiodon', factsWith(['Metal'], [['Metal,Metal,Colorless', '160']], 'Shieldon', [ability("Your opponent's Pokémon in play have no Abilities.")])],
+    ['munki', factsWith(['Psychic'], [['Psychic,Colorless', '60']], null, [ability('Once during your turn, if this Pokémon has any Darkness Energy attached, you may move up to 3 damage counters …')])],
+  ])
+  const spec = deriveDeckArt({ deckId: 'gb', deckName: 'Gengar ex / Bastiodon', rows, facts: f })
+  assert.deepEqual(spec.featured.map((c) => c.name), ['Gengar ex', 'Bastiodon'])
+  // A Stage 2 160-damage line is a co-star even unnamed and off-colour.
+  assert.deepEqual(deriveDeckArt({ deckId: 'gb', rows, facts: f }).featured.map((c) => c.name), ['Gengar ex', 'Bastiodon'])
+  // A name that mentions a support Pokémon does not put it on the box.
+  const sup = deriveDeckArt({ deckId: 'gb', deckName: 'Gengar ex / Munkidori', rows, facts: f })
+  assert.ok(!sup.featured.some((c) => c.name === 'Munkidori'))
+  assert.equal(sup.featured[0].name, 'Gengar ex')
+})
+
+test('a name that two prints answer to features the stronger; a pre-evolution is never featured even when named', () => {
+  const { rows, facts: f } = hideNSneak()
+  const spec = deriveDeckArt({ deckId: 'x', deckName: 'Shuppet / Dhelmise', rows, facts: f })
+  assert.equal(spec.featured[0].name, 'Dhelmise', 'Shuppet is Banette’s pre-evolution')
 })

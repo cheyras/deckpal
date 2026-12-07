@@ -70,13 +70,15 @@ committed, on purpose: they include the card crops.
 - **Cut-outs are holes.** Every glyph is filled `evenodd`, so the grass veins,
   the inner flame, the water highlight, the psychic eye and the dragon's mouth
   show the token's own disc.
-- **Ink.** The token, not the glyph, picks the colour: dark ink as printed, and
-  white on the Darkness disc, which is too dark to carry dark ink
-  (`EnergyIcon.tsx`, `data-ink`).
+- **Ink.** The token, not the glyph, picks the colour: dark ink as printed, on
+  every type. Darkness was white until 2026-12-06; the owner asked for it black
+  on its teal, as the cards print it (`EnergyIcon.tsx`, `data-ink`).
 - **Small sizes.** At 14 CSS px and below (the GLC deck-type pills) two glyphs
   drop one detail that is narrower than a pixel there: Grass loses its veins and
   Psychic its iris highlight. Their outlines are unchanged.
-  (`ENERGY_GLYPHS_SMALL` in `energyGlyphs.tsx`.)
+  (`ENERGY_GLYPHS_SMALL` in `energyGlyphs.tsx`.) The size is the token's real
+  rendered size: the deck box's band tokens scale with the tile to about 18px
+  and draw the full glyphs.
 - **The disc** — colour, raised treatment, Colorless's rim — is ordinary UI
   styling in `EnergyIcon.tsx` and the `.energy-token` rule in `theme.css`. It is
   not traced; its colours were picked to match the printed cards.

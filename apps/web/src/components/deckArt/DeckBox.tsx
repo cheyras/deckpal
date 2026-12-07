@@ -42,6 +42,8 @@ const DY = -9
 const SEAM = 21 // lid seam, from the top of the front face
 const BAND_Y = 86 // label band, from the top of the front face
 const BAND_H = 17
+/** What the band's energy tokens render at on a phone tile (4.6cqw of ~396px). */
+const BAND_TOKEN_PX = 18
 /** With no cards to stand beside it, the box moves to the middle. */
 const SOLO_SHIFT = -42
 
@@ -199,6 +201,9 @@ export function DeckBoxArt({
   const yb = FY + FH
   const side = `${x1},${FY} ${x1 + DX},${FY + DY} ${x1 + DX},${yb + DY} ${x1},${yb}`
   const lid = `${x0},${FY} ${x1},${FY} ${x1 + DX},${FY + DY} ${x0 + DX},${FY + DY}`
+  // The box's outline: every edge highlight is clipped to it, so a stroke on an
+  // outer edge shows only its inner half and can never hang over the edge.
+  const silhouette = `${x0},${yb} ${x0},${FY} ${x0 + DX},${FY + DY} ${x1 + DX},${FY + DY} ${x1 + DX},${yb + DY} ${x1},${yb}`
   const sideBand = `${x1},${FY + BAND_Y} ${x1 + DX},${FY + BAND_Y + DY} ${x1 + DX},${FY + BAND_Y + BAND_H + DY} ${x1},${FY + BAND_Y + BAND_H}`
 
   return (
@@ -253,6 +258,9 @@ export function DeckBoxArt({
           <clipPath id={`${id}-sideclip`}>
             <polygon points={side} />
           </clipPath>
+          <clipPath id={`${id}-box`}>
+            <polygon points={silhouette} />
+          </clipPath>
         </defs>
 
         {/* THE STUDIO: generated set, recoloured to the deck; CSS gradients behind it are the fallback */}
@@ -266,8 +274,15 @@ export function DeckBoxArt({
           <ellipse cx={x0 + FW / 2 + DX / 2} cy={yb - 1} rx={FW * 0.85} ry={9} fill={`url(#${id}-shadow)`} opacity={0.8} />
           <ellipse cx={x0 + FW / 2 + 4} cy={yb} rx={FW * 0.6} ry={3.2} fill={`url(#${id}-shadow)`} />
 
+          {/* GEOMETRY: the faces are exact polygons with no stroke of their own
+              (a stroke straddles its edge, so half of it overhung the box and
+              its round joins left the corners unmatched). This underlay fills
+              the whole outline first, so an anti-aliased seam between two
+              faces shows the box's own shade, never the studio behind it. */}
+          <polygon points={silhouette} style={{ fill: v('boxDeep') }} />
+
           {/* side face: the panel art wraps round the edge, in shade */}
-          <polygon points={side} style={{ fill: v('boxDeep'), stroke: v('boxDeep') }} strokeWidth={1.4} strokeLinejoin="round" />
+          <polygon points={side} style={{ fill: v('boxDeep') }} />
           {boxArt && (
             <g clipPath={`url(#${id}-sideclip)`}>
               <image
@@ -287,7 +302,7 @@ export function DeckBoxArt({
           <line x1={x1} y1={FY + SEAM} x2={x1 + DX} y2={FY + SEAM + DY} stroke="#000" strokeWidth={0.8} opacity={0.4} />
 
           {/* lid */}
-          <polygon points={lid} style={{ fill: v('boxLight'), stroke: v('boxLight') }} strokeWidth={1.4} strokeLinejoin="round" />
+          <polygon points={lid} style={{ fill: v('boxLight') }} />
           <polygon points={lid} fill={`url(#${id}-lid)`} />
 
           {/* front face: panel art, the deck's name, label band, then the light */}
@@ -313,9 +328,17 @@ export function DeckBoxArt({
             <line x1={0} y1={SEAM + 0.9} x2={FW} y2={SEAM + 0.9} stroke="#fff" strokeWidth={0.5} opacity={0.2} />
           </g>
 
-          {/* edges catching the key light */}
-          <polyline points={`${x0},${yb} ${x0},${FY} ${x1},${FY} ${x1 + DX},${FY + DY}`} fill="none" stroke="#fff" strokeWidth={0.7} opacity={0.32} strokeLinejoin="round" />
-          <line x1={x1} y1={FY} x2={x1} y2={yb} stroke="#fff" strokeWidth={0.6} opacity={0.2} />
+          {/* edges catching the key light, inside the outline. The outer ones
+              are drawn at twice their width and clipped to half; the inner
+              creases are whole. Every run starts and ends on a vertex, so the
+              corners meet. */}
+          <g clipPath={`url(#${id}-box)`} fill="none" stroke="#fff" strokeLinejoin="miter">
+            <polyline points={`${x0},${yb} ${x0},${FY} ${x0 + DX},${FY + DY} ${x1 + DX},${FY + DY}`} strokeWidth={1.4} opacity={0.32} />
+            <polyline points={`${x0},${FY} ${x1},${FY} ${x1 + DX},${FY + DY}`} strokeWidth={0.7} opacity={0.32} />
+            <line x1={x1} y1={FY} x2={x1} y2={yb} strokeWidth={0.6} opacity={0.2} />
+            {/* the shaded outer edges, so the box ends in a line, not a fringe */}
+            <polyline points={`${x1 + DX},${FY + DY} ${x1 + DX},${yb + DY} ${x1},${yb} ${x0},${yb}`} stroke="#000" strokeWidth={1.2} opacity={0.35} />
+          </g>
         </g>
 
         {/* the cards' own contact shadows on the floor */}
@@ -331,7 +354,12 @@ export function DeckBoxArt({
         // Centred on the part of the band the cards leave visible.
         <div className="da-energy" style={{ left: pct((slots.length ? (CARDS_RIGHT + x1) / 2 : x0 + FW / 2) + shift, SCENE_W) }} aria-hidden="true">
           {spec.types.map((t) => (
-            <EnergyIcon key={t} type={t} size={14} />
+            // The size picks the glyph, not the box (deckArt.css scales the
+            // token with the tile, ~18px on a phone). It must stay above
+            // SMALL_GLYPH_MAX, or the box draws the simplified small glyphs —
+            // Grass without its veins, Psychic without its iris — and stops
+            // matching the same token on every other page.
+            <EnergyIcon key={t} type={t} size={BAND_TOKEN_PX} />
           ))}
         </div>
       )}

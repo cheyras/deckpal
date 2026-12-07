@@ -58,8 +58,8 @@ function toFacts(r: CardDetailResponse): ArtCardFacts {
   return {
     types: c.types ?? [],
     evolvesFrom: c.evolvesFrom ?? null,
-    attacks: (c.attacks ?? []).map((a) => ({ cost: a.cost as string | string[] | null, damage: a.damage })),
-    abilities: c.abilities ?? [],
+    attacks: (c.attacks ?? []).map((a) => ({ cost: a.cost as string | string[] | null, damage: a.damage, effect: a.effect })),
+    abilities: (c.abilities ?? []).map((a) => ({ effect: a.effect })),
   }
 }
 
@@ -81,7 +81,7 @@ export async function buildDeckArt(qc: QueryClient, deck: DeckSummary): Promise<
     })
     const rows = detail.cards
     const strategyMd = detail.deck.strategyMd
-    const top = rankCandidates(rows, strategyMd).slice(0, FACTS_FOR_TOP)
+    const top = rankCandidates(rows, strategyMd, deck.name).slice(0, FACTS_FOR_TOP)
     const facts = new Map<string, ArtCardFacts>()
     await Promise.all(
       top.map(async (c) => {
@@ -97,7 +97,7 @@ export async function buildDeckArt(qc: QueryClient, deck: DeckSummary): Promise<
         }
       }),
     )
-    const base = { deckId: deck.id, glcType: deck.glcType, rows, strategyMd, facts }
+    const base = { deckId: deck.id, deckName: deck.name, glcType: deck.glcType, rows, strategyMd, facts }
     const first = deriveDeckArt(base).featured[0]
     // A grey artwork legitimately has no colour; only a failed READ is incomplete.
     const sample = first ? await sampleArtSwatch(first.low) : { read: true, color: null }

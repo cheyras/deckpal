@@ -12,10 +12,15 @@
 // research/DECK-BOX-ART.md, "Where this should end up").
 //
 // The rules, in one paragraph: the FEATURED POKÉMON are the deck's main
-// attackers — the evolution lines it invests the most copies in, weighted by
-// stage, rule box, best printed damage and whether that attack is paid for by
-// the energy the deck actually plays (which is what separates Charizard ex
-// from the Pidgeot ex that searches for it). The ENERGY TYPES come from the
+// attackers. A Pokémon the deck's own NAME names comes first, in the order the
+// name gives them ("Gengar ex / Bastiodon", "Hide 'n' Sneak (Dhelmise)"): that
+// is the player saying what the deck is. Otherwise, and for the remaining
+// slot, it is the evolution lines the deck invests the most copies in,
+// weighted by stage, rule box, best damage (a scaling "30+" counts as what it
+// grows to, not its printed base) and whether that attack is paid for by the
+// energy the deck actually plays. An ENGINE — a Pokémon whose activated
+// Ability is its job and whose attack is an afterthought (Pidgeot ex,
+// Dudunsparce, Bibarel) — is never featured while the deck has an attacker. The ENERGY TYPES come from the
 // energy cards and from the attack costs of those Pokémon. The deck's STYLE
 // (power, engine, control, swarm, balanced) is read off the same facts. The
 // box's generated PANEL ART is chosen by the leading energy type, the STUDIO
@@ -27,7 +32,7 @@
 import { hexToOklch, hueDelta, oklchToHex, type Oklch } from './color'
 
 /** Bump when a rule changes: every cached spec carries it and is re-derived on mismatch. */
-export const DERIVE_VERSION = 2
+export const DERIVE_VERSION = 3
 
 export const ENERGY_TYPES = [
   'Grass',
@@ -58,8 +63,9 @@ export interface ArtCardRow {
 export interface ArtCardFacts {
   types: string[]
   evolvesFrom: string | null
-  attacks: { cost: string | readonly string[] | null; damage: string | null }[]
-  abilities?: readonly unknown[]
+  attacks: { cost: string | readonly string[] | null; damage: string | null; effect?: string | null }[]
+  /** the card's Abilities; `effect` (when known) tells an activated engine from a passive one */
+  abilities?: readonly ({ effect?: string | null } | unknown)[]
 }
 
 export interface FeaturedCard {
@@ -235,6 +241,42 @@ export function mentionCount(name: string, strategyMd: string | null | undefined
   return n
 }
 
+/** Where a Pokémon's name appears in the deck's name: start offset and matched length. */
+export interface TitleSpan {
+  start: number
+  len: number
+}
+
+const REGIONAL = /^(Alolan|Galarian|Hisuian|Paldean|Mega)\s+/i
+const OWNER_PREFIX = /^[\p{L}\p{N}.\- ]+?['’]s\s+/u
+
+/**
+ * Where the deck's own name names this Pokémon, or null. The card's full name
+ * counts, and so do the shorter forms a player writes in a deck name: without
+ * the rule-box tag ("Gengar" for Gengar ex), the trainer's possessive
+ * ("Roserade" for Cynthia's Roserade), the regional form ("Zoroark") or
+ * "Mega" ("Lucario" for Mega Lucario ex).
+ * Whole words only, so "Pidgeot" is not found inside "Pidgeotto".
+ */
+export function titleSpan(name: string, deckName: string | null | undefined): TitleSpan | null {
+  if (!deckName) return null
+  const full = name.trim()
+  const forms = new Set<string>([full])
+  for (const f of [...forms]) forms.add(f.replace(RULE_BOX_SUFFIX, ''))
+  for (const f of [...forms]) forms.add(f.replace(OWNER_PREFIX, ''))
+  for (const f of [...forms]) forms.add(f.replace(REGIONAL, ''))
+  let best: TitleSpan | null = null
+  for (const f of forms) {
+    if (f.length < 3) continue
+    const esc = f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const m = new RegExp(`(^|[^\\p{L}\\p{N}])(${esc})(?=$|[^\\p{L}\\p{N}])`, 'iu').exec(deckName)
+    if (!m) continue
+    const span = { start: m.index + m[1].length, len: m[2].length }
+    if (!best || span.start < best.start || (span.start === best.start && span.len > best.len)) best = span
+  }
+  return best
+}
+
 export interface Candidate {
   /** representative printing: the row with the most copies */
   cardId: string
@@ -243,6 +285,8 @@ export interface Candidate {
   images: { low: string; high: string }
   copies: number
   mentions: number
+  /** where the deck's name names it (null: it doesn't) */
+  title?: TitleSpan | null
   /** cheap score from the deck rows alone — decides which candidates get catalog facts */
   preScore: number
 }
@@ -252,7 +296,11 @@ export interface Candidate {
  * Printings are folded by NAME (two prints of Charizard ex are one line), the
  * representative print being the one the deck runs most of.
  */
-export function rankCandidates(rows: readonly ArtCardRow[], strategyMd?: string | null): Candidate[] {
+export function rankCandidates(
+  rows: readonly ArtCardRow[],
+  strategyMd?: string | null,
+  deckName?: string | null,
+): Candidate[] {
   const byName = new Map<string, { best: ArtCardRow; copies: number }>()
   for (const r of rows) {
     if (r.section !== 'pokemon' || r.quantity <= 0) continue
@@ -267,8 +315,14 @@ export function rankCandidates(rows: readonly ArtCardRow[], strategyMd?: string 
   const out: Candidate[] = []
   for (const { best, copies } of byName.values()) {
     const mentions = mentionCount(best.name, strategyMd)
+    const title = titleSpan(best.name, deckName)
+    // A Pokémon the deck is named after always gets its catalog facts.
     const preScore =
-      copies * stageWeight(best.stage) * ruleBoxWeight(best.name) * (1 + 0.12 * Math.min(mentions, 5))
+      copies *
+      stageWeight(best.stage) *
+      ruleBoxWeight(best.name) *
+      (1 + 0.12 * Math.min(mentions, 5)) *
+      (title ? 4 : 1)
     out.push({
       cardId: best.cardId,
       name: best.name,
@@ -276,6 +330,7 @@ export function rankCandidates(rows: readonly ArtCardRow[], strategyMd?: string 
       images: best.images,
       copies,
       mentions,
+      title,
       preScore,
     })
   }
@@ -285,7 +340,7 @@ export function rankCandidates(rows: readonly ArtCardRow[], strategyMd?: string 
 }
 
 /** How many of the top pre-ranked candidates are worth a catalog lookup. */
-export const FACTS_FOR_TOP = 4
+export const FACTS_FOR_TOP = 6
 
 /** The deck's basic-energy weights by type (energy cards only). */
 export function energyCardWeights(rows: readonly ArtCardRow[]): Map<EnergyType, number> {
@@ -302,6 +357,64 @@ export interface ScoredCandidate extends Candidate {
   score: number
   /** a pre-evolution of a stronger line in the deck — never featured over it */
   preEvolution: boolean
+  /** an Ability engine with an incidental attack (see isEngine) — never featured while there is an attacker */
+  engine: boolean
+}
+
+type ArtAttack = ArtCardFacts['attacks'][number]
+
+/** A "30+", "70×" or "… for each …" attack grows during a game; its printed number undersells it. */
+const SCALES = /[+×x*]\s*$/
+const SCALES_IN_TEXT = /\bfor each\b/i
+/** An attack that prints no number but deals damage in its text ("does 100 damage to", "place 4 damage counters on"). */
+const DEALS_DAMAGE_IN_TEXT = /\bdoes \d+ damage\b|\bdamage counters? on\b/i
+
+export function attackScales(a: ArtAttack): boolean {
+  return (!!a.damage && SCALES.test(a.damage.trim())) || (!!a.effect && SCALES_IN_TEXT.test(a.effect))
+}
+
+/** Floor for a scaling attack whose text gives no fixed bonus ("10+ for each …"). */
+export const SCALING_FLOOR = 120
+/** What a no-number attack that places damage is worth. */
+export const TEXT_DAMAGE = 100
+const MORE_DAMAGE = /\b(\d+) more damage\b/i
+
+/**
+ * An attack's damage for ranking purposes. A "+" attack whose text adds a
+ * fixed bonus counts as base + bonus (Dhelmise's "30+ … 140 more damage" is
+ * 170); any other scaling attack counts at least SCALING_FLOOR; an attack
+ * that prints no number but places damage in its text counts TEXT_DAMAGE.
+ */
+export function attackValue(a: ArtAttack): number {
+  let d = damageValue(a.damage)
+  if (!d && a.effect && DEALS_DAMAGE_IN_TEXT.test(a.effect)) d = TEXT_DAMAGE
+  if (!attackScales(a) || d === 0) return d
+  const bonus = a.effect && !SCALES_IN_TEXT.test(a.effect) ? MORE_DAMAGE.exec(a.effect) : null
+  const base = /(\d+)/.exec(a.damage ?? '')
+  return bonus && base ? Math.max(d, Number(base[1]) + Number(bonus[1])) : Math.max(d, SCALING_FLOOR)
+}
+
+/** An engine's attack is an afterthought below this (Pidgeot ex's 120, Dudunsparce's 90). */
+export const ENGINE_MAX_DAMAGE = 150
+const ACTIVATED = /once during your turn|when you play this pok[eé]mon/i
+
+/**
+ * An ENGINE: a Pokémon whose activated Ability is why it is in the deck — draw,
+ * search, damage-moving — and whose best attack is a flat number below
+ * ENGINE_MAX_DAMAGE. Passive Abilities (Gengar ex's Gnawing Curse, Banette's
+ * Hide 'n' Sneak) do not make an engine, and nor does an attack that scales.
+ * An Ability with no text known is assumed to be activated.
+ */
+export function isEngine(f: ArtCardFacts): boolean {
+  const abilities = f.abilities ?? []
+  if (abilities.length === 0) return false
+  const activated = abilities.some((ab) => {
+    const effect = ab && typeof ab === 'object' && 'effect' in ab ? (ab as { effect?: string | null }).effect : null
+    return !effect || ACTIVATED.test(effect)
+  })
+  if (!activated) return false
+  if (f.attacks.some(attackScales)) return false
+  return Math.max(0, ...f.attacks.map(attackValue)) < ENGINE_MAX_DAMAGE
 }
 
 /**
@@ -339,11 +452,12 @@ export function scoreCandidates(
     let attack = 0.8
     let align = 1
     let support = 1
+    let engine = false
     if (f) {
       let best = 0
       let bestCost: EnergyType[] = []
       for (const a of f.attacks) {
-        const d = damageValue(a.damage)
+        const d = attackValue(a)
         if (d > best || (d === best && bestCost.length === 0)) {
           best = d
           bestCost = costSymbols(a.cost)
@@ -357,7 +471,8 @@ export function scoreCandidates(
       const share = paid.length ? paid.filter((t) => deckEnergy.has(t)).length / paid.length : 0.5
       align = 0.8 + 0.4 * share
       // An Ability-led Pokémon with no real attack is engine, not attacker.
-      if ((f.abilities?.length ?? 0) > 0 && best < 90) support = 0.55
+      engine = isEngine(f)
+      if (engine) support = 0.55
     }
     const copies = lineCopies.get(nameKey(c.name)) ?? c.copies
     const score =
@@ -368,21 +483,60 @@ export function scoreCandidates(
       align *
       support *
       (1 + 0.12 * Math.min(c.mentions, 5))
-    return { ...c, score, preEvolution: pre.has(nameKey(c.name)) }
+    return { ...c, score, preEvolution: pre.has(nameKey(c.name)), engine }
   })
 }
 
 /** A second card is featured only if it is a real co-star, not a tech. */
-export const SECOND_CARD_RATIO = 0.5
+export const SECOND_CARD_RATIO = 0.3
 
+const overlaps = (a: TitleSpan, b: TitleSpan) => a.start < b.start + b.len && b.start < a.start + a.len
+
+/**
+ * The box's one or two Pokémon, main attacker first:
+ *
+ *   1. Attackers the deck's name names, in the order the name gives them.
+ *      Where two names overlap ("Mega Charizard X" also contains "Charizard")
+ *      the longer one is the one meant; where two prints answer to one name
+ *      (Dudunsparce, Dudunsparce ex) the stronger one.
+ *   2. Then the best-scoring attackers.
+ *
+ * An ENGINE (isEngine) is never featured while the deck has an attacker — not
+ * even one the name mentions ("Mega Sharpedo ex / Munkidori"): the box shows
+ * who does the hitting, never the draw or damage-moving support.
+ *   3. A second card only if it scores at least SECOND_CARD_RATIO of the first:
+ *      a co-star, not a one-copy tech.
+ *
+ * A pre-evolution is never featured over its own line, named or not.
+ */
 export function pickFeatured(scored: readonly ScoredCandidate[]): ScoredCandidate[] {
-  const pool = scored
-    .filter((c) => !c.preEvolution)
-    .slice()
-    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
-  if (pool.length === 0) return []
-  const [first, second] = pool
-  return second && second.score >= first.score * SECOND_CARD_RATIO ? [first, second] : [first]
+  const evolved = scored.filter((c) => !c.preEvolution)
+  if (evolved.length === 0) return []
+  const byScore = (a: ScoredCandidate, b: ScoredCandidate) => b.score - a.score || a.name.localeCompare(b.name)
+
+  const picked: ScoredCandidate[] = []
+  const named = evolved
+    .filter((c): c is ScoredCandidate & { title: TitleSpan } => c.title != null && !c.engine)
+    .sort((a, b) => a.title.start - b.title.start || b.title.len - a.title.len || byScore(a, b))
+  for (const c of named) {
+    if (picked.some((p) => p.title && overlaps(p.title, c.title))) continue
+    picked.push(c)
+    if (picked.length === 2) return picked
+  }
+
+  const rest = evolved.filter((c) => !picked.includes(c))
+  const attackers = rest.filter((c) => !c.engine).sort(byScore)
+  if (picked.length === 0) {
+    const pool = attackers.length ? attackers : rest.slice().sort(byScore)
+    const first = pool[0]
+    picked.push(first)
+    const second = attackers.find((c) => c !== first)
+    if (second && second.score >= first.score * SECOND_CARD_RATIO) picked.push(second)
+    return picked
+  }
+  const second = attackers[0]
+  if (second && second.score >= picked[0].score * SECOND_CARD_RATIO) picked.push(second)
+  return picked
 }
 
 /**
@@ -417,7 +571,7 @@ export function deriveTypes(
     let bestDamage = -1
     for (const a of f.attacks) {
       const cost = costSymbols(a.cost)
-      const d = damageValue(a.damage)
+      const d = attackValue(a)
       if (d > bestDamage) {
         bestDamage = d
         best = cost
@@ -589,7 +743,7 @@ export function deckStyle(
   if (featured.length === 0 || featured.every((c) => ruleBoxWeight(c.name) <= 1.15)) return 'swarm'
   const main = featured[0]
   const f = facts.get(main.cardId)
-  const best = f ? Math.max(0, ...f.attacks.map((a) => damageValue(a.damage))) : 0
+  const best = f ? Math.max(0, ...f.attacks.map(attackValue)) : 0
   if (ruleBoxWeight(main.name) > 1.15 && best >= 200) return 'power'
   if (main.stage?.replace(/\s+/g, '').toLowerCase() === 'stage2') return 'engine'
   return 'balanced'
@@ -628,6 +782,8 @@ export function pickArt(deckId: string, type: EnergyType, style: DeckStyle): { b
 
 export interface DeriveInput {
   deckId: string
+  /** the deck's own name: a Pokémon it names is featured first (see pickFeatured) */
+  deckName?: string | null
   glcType?: string | null
   rows: readonly ArtCardRow[]
   strategyMd?: string | null
@@ -638,7 +794,7 @@ export interface DeriveInput {
 }
 
 export function deriveDeckArt(input: DeriveInput): DeckArtSpec {
-  const candidates = rankCandidates(input.rows, input.strategyMd)
+  const candidates = rankCandidates(input.rows, input.strategyMd, input.deckName)
   const deckEnergy = energyCardWeights(input.rows)
   const scored = scoreCandidates(candidates, input.facts, deckEnergy)
   const featured = pickFeatured(scored)
