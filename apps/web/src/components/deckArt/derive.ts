@@ -623,12 +623,18 @@ function pick(scored: readonly ScoredCandidate[], unknownMayBeAnything: boolean)
   const out: FeaturedPick[] = attackers.map((c) => ({ ...c, as: 'attacker' }))
   const main = attackers[0]
   if (main.role === 'attacker' || (unknownMayBeAnything && main.role === 'unknown')) {
-    const support = pickSupport(
-      evolved.filter((c) => !attackers.includes(c)),
-      attackers,
-      unknownMayBeAnything,
-    )
-    if (support) out.push({ ...support, as: 'support' })
+    const rest = evolved.filter((c) => !attackers.includes(c))
+    if (unknownMayBeAnything) {
+      // Every unknown that could take the support slot needs its facts: an
+      // unknown's score leaves out its evolution line (evolvesFrom is a fact),
+      // so comparing it with a known engine now could stop the lookups early
+      // and cache the weaker support.
+      for (const c of supportEligible(rest, attackers, true)) {
+        if (c.role === 'unknown') out.push({ ...c, as: 'support' })
+      }
+    }
+    const support = pickSupport(rest, attackers, unknownMayBeAnything)
+    if (support && !out.some((o) => o.cardId === support.cardId)) out.push({ ...support, as: 'support' })
   }
   return out
 }
@@ -674,18 +680,39 @@ function pickSupport(
   attackers: readonly ScoredCandidate[],
   unknownMaySupport: boolean,
 ): ScoredCandidate | null {
+  const eligible = supportEligible(rest, attackers, unknownMaySupport)
+  const named = eligible.filter((c) => namedApart(c, attackers)).sort(byTitle)
+  if (named.length) return named[0]
+  return eligible.filter((c) => c.copies >= SUPPORT_MIN_COPIES).sort(byScore)[0] ?? null
+}
+
+/**
+ * The candidates that may take the support slot: engines (or, while facts are
+ * missing, unknowns) that are not another print of a featured Pokémon, and are
+ * either named by the deck (not overlapping an attacker's name) or run at
+ * SUPPORT_MIN_COPIES or more.
+ */
+function supportEligible(
+  rest: readonly ScoredCandidate[],
+  attackers: readonly ScoredCandidate[],
+  unknownMaySupport: boolean,
+): ScoredCandidate[] {
   // Another print of a featured Pokémon (Dudunsparce beside Dudunsparce ex) adds nothing to the box.
   const species = (name: string) => nameKey(name.replace(RULE_BOX_SUFFIX, '').replace(/^Mega\s+/i, ''))
   const shown = new Set(attackers.map((c) => species(c.name)))
-  const supports = (c: ScoredCandidate) =>
-    (c.role === 'engine' || (unknownMaySupport && c.role === 'unknown')) && !shown.has(species(c.name))
-  const named = rest
-    .filter(isNamed)
-    .filter(supports)
-    .filter((c) => !attackers.some((p) => p.title && overlaps(p.title, c.title)))
-    .sort(byTitle)
-  if (named.length) return named[0]
-  return rest.filter((c) => supports(c) && c.copies >= SUPPORT_MIN_COPIES).sort(byScore)[0] ?? null
+  return rest.filter((c) => {
+    if (!(c.role === 'engine' || (unknownMaySupport && c.role === 'unknown'))) return false
+    if (shown.has(species(c.name))) return false
+    return namedApart(c, attackers) || c.copies >= SUPPORT_MIN_COPIES
+  })
+}
+
+/** Named by the deck, and not by the same words as a featured attacker. */
+function namedApart(
+  c: ScoredCandidate,
+  attackers: readonly ScoredCandidate[],
+): c is ScoredCandidate & { title: TitleSpan } {
+  return isNamed(c) && !attackers.some((p) => p.title && overlaps(p.title, c.title))
 }
 
 /**

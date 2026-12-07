@@ -662,3 +662,41 @@ test('a candidate that could be the support is looked up before the pick is fina
   const need = factsStillNeeded({ rows, deckName: 'Mega Charizard X ex', facts: few }).map((c) => c.name)
   assert.deepEqual(need, ['Oricorio ex'])
 })
+
+test('an engine outside the first batch is looked up even when its line has not been counted yet (PR #449 review)', () => {
+  // A Stage 1 engine's unknown score leaves out its Basics' copies (evolvesFrom
+  // is a fact), so it can look weaker than a known engine until it is fetched.
+  const rows = [
+    row('Big Hitter ex', 4, 'pokemon', 'Basic', 'hitter'),
+    row('Drawer ex', 4, 'pokemon', 'Basic', 'drawer'),
+    row('Filler A', 4, 'pokemon', 'Basic', 'fa'),
+    row('Filler B', 4, 'pokemon', 'Basic', 'fb'),
+    row('Filler C', 4, 'pokemon', 'Basic', 'fc'),
+    row('Filler D', 3, 'pokemon', 'Basic', 'fd'),
+    row('Bidoof', 6, 'pokemon', 'Basic', 'bidoof'),
+    row('Bibarel', 2, 'pokemon', 'Stage1', 'bibarel'),
+    row('Fighting Energy', 10, 'energy'),
+  ]
+  const all = new Map<string, ArtCardFacts>([
+    ['hitter', factsWith(['Fighting'], [['Fighting,Colorless', '230']], null, [])],
+    ['drawer', factsWith(['Colorless'], [['Colorless', '120']], null, [DRAW])],
+    ['fa', factsWith(['Fighting'], [['Fighting', '10']], null, [])],
+    ['fb', factsWith(['Fighting'], [['Fighting', '10']], null, [])],
+    ['fc', factsWith(['Fighting'], [['Fighting', '10']], null, [])],
+    ['fd', factsWith(['Fighting'], [['Fighting', '10']], null, [])],
+    ['bidoof', factsWith(['Colorless'], [['Colorless', '10']], null, [])],
+    ['bibarel', factsWith(['Colorless'], [['Colorless,Colorless', '140']], 'Bidoof', [DRAW])],
+  ])
+  // Bibarel is eighth in the pre-score, and unknown it scores below Drawer ex;
+  // its six Bidoof only count once its facts say it evolves from Bidoof.
+  assert.ok(!rankCandidates(rows, null).slice(0, FACTS_FOR_TOP).some((c) => c.name === 'Bibarel'))
+  const res = resolveFacts(rows, all)
+  assert.equal(res.unresolved.length, 0)
+  assert.ok(res.facts.has('bibarel'), 'the two-copy Stage 1 engine is looked up before the pick is final')
+  assert.deepEqual(
+    featuredOf(deriveDeckArt({ deckId: 'bb', rows, facts: res.facts })),
+    featuredOf(deriveDeckArt({ deckId: 'bb', rows, facts: all })),
+    'the resolved pick is the pick with every fact',
+  )
+  assert.equal(featuredOf(deriveDeckArt({ deckId: 'bb', rows, facts: res.facts })).at(-1), 'Bibarel (support)')
+})
