@@ -11,17 +11,23 @@
 // `art` field computed there would remove the client's per-deck fetch (see
 // research/DECK-BOX-ART.md, "Where this should end up").
 //
-// The rules, in one paragraph: the FEATURED POKÉMON are the deck's main
-// attackers. A Pokémon the deck's own NAME names comes first, in the order the
-// name gives them ("Gengar ex / Bastiodon", "Hide 'n' Sneak (Dhelmise)"): that
-// is the player saying what the deck is. Otherwise, and for the remaining
-// slot, it is the evolution lines the deck invests the most copies in,
-// weighted by stage, rule box, best damage (a scaling "30+" counts as what it
-// grows to, not its printed base) and whether that attack is paid for by the
-// energy the deck actually plays. An ENGINE — a Pokémon whose activated
-// Ability is its job and whose attack is an afterthought (Pidgeot ex,
-// Dudunsparce, Bibarel) — is never featured while the deck has an attacker. The ENERGY TYPES come from the
-// energy cards and from the attack costs of those Pokémon. The deck's STYLE
+// The rules, in one paragraph: the FEATURED POKÉMON are up to three — the main
+// attacker, a second attacker if the deck has a real co-star, and the deck's
+// main SUPPORT Pokémon. Attackers the deck's own NAME names come first, in the
+// order the name gives them ("Gengar ex / Bastiodon", "Hide 'n' Sneak
+// (Dhelmise)"): that is the player saying what the deck is. Otherwise, and for
+// the remaining attacker slot, it is the evolution lines the deck invests the
+// most copies in, weighted by stage, rule box, best damage (a scaling "30+"
+// counts as what it grows to, not its printed base) and whether that attack is
+// paid for by the energy the deck actually plays. An ENGINE — a Pokémon whose
+// activated Ability is its job and whose attack is an afterthought (Pidgeot ex,
+// Dudunsparce, Munkidori, Oricorio ex) — never takes an attacker's slot while
+// the deck has an attacker; it is a candidate for the SUPPORT slot instead,
+// which goes to an engine the deck's name names ("Mega Charizard X /
+// Oricorio"), else to the best-scoring engine the deck runs at least
+// SUPPORT_MIN_COPIES of (a one-copy Fezandipiti is a tech, not the deck's
+// support). A pre-evolution is never featured. The ENERGY TYPES come from the
+// energy cards and from the attack costs of the featured attackers. The deck's STYLE
 // (power, engine, control, swarm, balanced) is read off the same facts. The
 // box's generated PANEL ART is chosen by the leading energy type, the STUDIO
 // by the style, each variant by the deck's hash; both are recoloured by
@@ -32,7 +38,7 @@
 import { hexToOklch, hueDelta, oklchToHex, type Oklch } from './color'
 
 /** Bump when a rule changes: every cached spec carries it and is re-derived on mismatch. */
-export const DERIVE_VERSION = 3
+export const DERIVE_VERSION = 4
 
 export const ENERGY_TYPES = [
   'Grass',
@@ -68,11 +74,20 @@ export interface ArtCardFacts {
   abilities?: readonly ({ effect?: string | null } | unknown)[]
 }
 
+/**
+ * What a featured card is on the box: one of the deck's (up to two) ATTACKERS,
+ * or its SUPPORT — the engine that sets them up. A deck with no attacker at all
+ * features its strongest engine as an attacker would be, in the main slot.
+ */
+export type FeaturedRole = 'attacker' | 'support'
+
 export interface FeaturedCard {
   cardId: string
   name: string
   low: string
   high: string
+  /** absent on a hand-built spec (the /design gallery): read as 'attacker' */
+  role?: FeaturedRole
 }
 
 /**
@@ -117,7 +132,10 @@ export interface DeckArtPalette {
 
 export interface DeckArtSpec {
   v: number
-  /** 0–2 cards, strongest first. Empty for a deck with no Pokémon. */
+  /**
+   * 0–3 cards: the main attacker, then the co-star attacker (if any), then the
+   * support (if any). Empty for a deck with no Pokémon.
+   */
   featured: FeaturedCard[]
   /** 0–3 energy types, strongest first. */
   types: EnergyType[]
@@ -410,7 +428,10 @@ export interface ScoredCandidate extends Candidate {
   score: number
   /** a pre-evolution of a stronger line in the deck — never featured over it */
   preEvolution: boolean
-  /** an Ability engine with an incidental attack (see isEngine) — never featured while there is an attacker */
+  /**
+   * an Ability engine with an incidental attack (see isEngine) — never in an
+   * attacker's slot while there is an attacker, but a candidate for the support slot
+   */
   engine: boolean
   /**
    * attacker, engine, or UNKNOWN: no catalog facts yet, so nobody can say. An
@@ -455,7 +476,10 @@ export function attackValue(a: ArtAttack): number {
 
 /** An engine's attack is an afterthought below this (Pidgeot ex's 120, Dudunsparce's 90). */
 export const ENGINE_MAX_DAMAGE = 150
-const ACTIVATED = /once during your turn|when you play this pok[eé]mon/i
+// "As often as you like during your turn" is activated too (Oricorio ex's
+// Excited Turbo attaches energy; Gardevoir ex's Psychic Embrace does the same,
+// but its 190 attack keeps it an attacker).
+const ACTIVATED = /once during your turn|as often as you like during your turn|when you play this pok[eé]mon/i
 
 /**
  * An ENGINE: a Pokémon whose activated Ability is why it is in the deck — draw,
@@ -552,46 +576,80 @@ export const SECOND_CARD_RATIO = 0.3
 
 const overlaps = (a: TitleSpan, b: TitleSpan) => a.start < b.start + b.len && b.start < a.start + a.len
 
+/** An engine the name does not name is the deck's support only if the deck runs at least this many of it. */
+export const SUPPORT_MIN_COPIES = 2
+
+/** A featured candidate and the slot it fills. */
+export interface FeaturedPick extends ScoredCandidate {
+  as: FeaturedRole
+}
+
 /**
- * The box's one or two Pokémon, main attacker first:
+ * The box's Pokémon — up to two attackers, then one support:
  *
  *   1. Attackers the deck's name names, in the order the name gives them.
  *      Where two names overlap ("Mega Charizard X" also contains "Charizard")
  *      the longer one is the one meant; where two prints answer to one name
  *      (Dudunsparce, Dudunsparce ex) the stronger one.
- *   2. Then the best-scoring attackers.
+ *   2. Then the best-scoring attackers. A second attacker only if it scores at
+ *      least SECOND_CARD_RATIO of the first: a co-star, not a one-copy tech.
+ *   3. Then the SUPPORT: an ENGINE (isEngine) the deck's name names ("Mega
+ *      Sharpedo ex / Munkidori", "Mega Charizard X / Oricorio"), else the
+ *      best-scoring engine the deck runs at least SUPPORT_MIN_COPIES of. An
+ *      engine never takes an attacker's slot while the deck has an attacker.
  *
- * An ENGINE (isEngine) is never featured while the deck has an attacker — not
- * even one the name mentions ("Mega Sharpedo ex / Munkidori"): the box shows
- * who does the hitting, never the draw or damage-moving support.
- *   3. A second card only if it scores at least SECOND_CARD_RATIO of the first:
- *      a co-star, not a one-copy tech.
- *
+ * A deck with no attacker at all features its best card in the main slot (an
+ * unknown before a known engine), a second only if it attacks, and no support.
  * A pre-evolution is never featured over its own line, named or not.
  */
-export function pickFeatured(scored: readonly ScoredCandidate[]): ScoredCandidate[] {
+export function pickFeatured(scored: readonly ScoredCandidate[]): FeaturedPick[] {
   return pick(scored, false)
 }
 
 /**
  * The candidates with no facts yet that COULD be featured: the ones the pick
- * would choose if every unknown turned out to be an attacker. Until this is
- * empty the pick is not final — fetch their facts and derive again.
+ * would choose if every unknown turned out to be an attacker — or, for the
+ * support slot, an engine. Until this is empty the pick is not final — fetch
+ * their facts and derive again.
  */
 export function unresolvedCandidates(scored: readonly ScoredCandidate[]): ScoredCandidate[] {
   return pick(scored, true).filter((c) => c.role === 'unknown')
 }
 
-function pick(scored: readonly ScoredCandidate[], unknownMayAttack: boolean): ScoredCandidate[] {
+function pick(scored: readonly ScoredCandidate[], unknownMayBeAnything: boolean): FeaturedPick[] {
   const evolved = scored.filter((c) => !c.preEvolution)
   if (evolved.length === 0) return []
-  const byScore = (a: ScoredCandidate, b: ScoredCandidate) => b.score - a.score || a.name.localeCompare(b.name)
+  const attackers = pickAttackers(evolved, unknownMayBeAnything)
+  const out: FeaturedPick[] = attackers.map((c) => ({ ...c, as: 'attacker' }))
+  const main = attackers[0]
+  if (main.role === 'attacker' || (unknownMayBeAnything && main.role === 'unknown')) {
+    const rest = evolved.filter((c) => !attackers.includes(c))
+    if (unknownMayBeAnything) {
+      // Every unknown that could take the support slot needs its facts: an
+      // unknown's score leaves out its evolution line (evolvesFrom is a fact),
+      // so comparing it with a known engine now could stop the lookups early
+      // and cache the weaker support.
+      for (const c of supportEligible(rest, attackers, true)) {
+        if (c.role === 'unknown') out.push({ ...c, as: 'support' })
+      }
+    }
+    const support = pickSupport(rest, attackers, unknownMayBeAnything)
+    if (support && !out.some((o) => o.cardId === support.cardId)) out.push({ ...support, as: 'support' })
+  }
+  return out
+}
+
+const byScore = (a: ScoredCandidate, b: ScoredCandidate) => b.score - a.score || a.name.localeCompare(b.name)
+const byTitle = (a: ScoredCandidate & { title: TitleSpan }, b: ScoredCandidate & { title: TitleSpan }) =>
+  a.title.start - b.title.start || b.title.len - a.title.len || byScore(a, b)
+const isNamed = (c: ScoredCandidate): c is ScoredCandidate & { title: TitleSpan } => c.title != null
+
+/** Steps 1–2 of pickFeatured: one or two attackers, main first. Never empty for a non-empty pool. */
+function pickAttackers(evolved: readonly ScoredCandidate[], unknownMayAttack: boolean): ScoredCandidate[] {
   const attacks = (c: ScoredCandidate) => c.role === 'attacker' || (unknownMayAttack && c.role === 'unknown')
 
   const picked: ScoredCandidate[] = []
-  const named = evolved
-    .filter((c): c is ScoredCandidate & { title: TitleSpan } => c.title != null && attacks(c))
-    .sort((a, b) => a.title.start - b.title.start || b.title.len - a.title.len || byScore(a, b))
+  const named = evolved.filter(isNamed).filter(attacks).sort(byTitle)
   for (const c of named) {
     if (picked.some((p) => p.title && overlaps(p.title, c.title))) continue
     picked.push(c)
@@ -614,6 +672,47 @@ function pick(scored: readonly ScoredCandidate[], unknownMayAttack: boolean): Sc
   const second = attackers[0]
   if (second && second.score >= picked[0].score * SECOND_CARD_RATIO) picked.push(second)
   return picked
+}
+
+/** Step 3 of pickFeatured: the support, or null. */
+function pickSupport(
+  rest: readonly ScoredCandidate[],
+  attackers: readonly ScoredCandidate[],
+  unknownMaySupport: boolean,
+): ScoredCandidate | null {
+  const eligible = supportEligible(rest, attackers, unknownMaySupport)
+  const named = eligible.filter((c) => namedApart(c, attackers)).sort(byTitle)
+  if (named.length) return named[0]
+  return eligible.filter((c) => c.copies >= SUPPORT_MIN_COPIES).sort(byScore)[0] ?? null
+}
+
+/**
+ * The candidates that may take the support slot: engines (or, while facts are
+ * missing, unknowns) that are not another print of a featured Pokémon, and are
+ * either named by the deck (not overlapping an attacker's name) or run at
+ * SUPPORT_MIN_COPIES or more.
+ */
+function supportEligible(
+  rest: readonly ScoredCandidate[],
+  attackers: readonly ScoredCandidate[],
+  unknownMaySupport: boolean,
+): ScoredCandidate[] {
+  // Another print of a featured Pokémon (Dudunsparce beside Dudunsparce ex) adds nothing to the box.
+  const species = (name: string) => nameKey(name.replace(RULE_BOX_SUFFIX, '').replace(/^Mega\s+/i, ''))
+  const shown = new Set(attackers.map((c) => species(c.name)))
+  return rest.filter((c) => {
+    if (!(c.role === 'engine' || (unknownMaySupport && c.role === 'unknown'))) return false
+    if (shown.has(species(c.name))) return false
+    return namedApart(c, attackers) || c.copies >= SUPPORT_MIN_COPIES
+  })
+}
+
+/** Named by the deck, and not by the same words as a featured attacker. */
+function namedApart(
+  c: ScoredCandidate,
+  attackers: readonly ScoredCandidate[],
+): c is ScoredCandidate & { title: TitleSpan } {
+  return isNamed(c) && !attackers.some((p) => p.title && overlaps(p.title, c.title))
 }
 
 /**
@@ -884,12 +983,15 @@ export function deriveDeckArt(input: DeriveInput): DeckArtSpec {
   const deckEnergy = energyCardWeights(input.rows)
   const scored = scoreCandidates(candidates, input.facts, deckEnergy)
   const featured = pickFeatured(scored)
-  const types = deriveTypes(deckEnergy, featured, input.facts, input.glcType)
+  // The colours and the style are the attackers' business: a support's attack
+  // cost is no more the deck's colour than any other tech's.
+  const attackers = featured.filter((c) => c.as === 'attacker')
+  const types = deriveTypes(deckEnergy, attackers, input.facts, input.glcType)
   const swatch = input.artSwatch ? quantizeSwatch(input.artSwatch) : null
-  const style = deckStyle(input.rows, featured, input.facts)
+  const style = deckStyle(input.rows, attackers, input.facts)
   return {
     v: DERIVE_VERSION,
-    featured: featured.map((c) => ({ cardId: c.cardId, name: c.name, low: c.images.low, high: c.images.high })),
+    featured: featured.map((c) => ({ cardId: c.cardId, name: c.name, low: c.images.low, high: c.images.high, role: c.as })),
     types,
     palette: derivePalette(types, swatch),
     style,

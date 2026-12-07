@@ -15,6 +15,7 @@ import {
   energyTypeFromName,
   hashString,
   isEngine,
+  SUPPORT_MIN_COPIES,
   mentionCount,
   provisionalDeckArt,
   quantizeSwatch,
@@ -24,6 +25,7 @@ import {
   TYPE_COLORS,
   type ArtCardFacts,
   type ArtCardRow,
+  type DeckArtSpec,
 } from '../deckArt/derive'
 import { contrastRatio, hexToOklch, hexToRgb, hueDelta, oklchToHex, oklchToRgb, rgbToOklch } from '../deckArt/color'
 import { dominantColor } from '../deckArt/swatch'
@@ -36,6 +38,8 @@ function row(name: string, quantity: number, section: ArtCardRow['section'], sta
   const id = cardId ?? `t-${++n}`
   return { cardId: id, name, quantity, section, stage, images: { low: `/deckpal/images/en/x/y/${id}/low.webp`, high: `/deckpal/images/en/x/y/${id}/high.webp` } }
 }
+/** The featured cards as `name` (attackers) and `name (support)`. */
+const featuredOf = (spec: DeckArtSpec) => spec.featured.map((c) => (c.role === 'support' ? `${c.name} (support)` : c.name))
 const facts = (types: string[], attacks: [string | null, string | null][], evolvesFrom: string | null = null, abilities = 0): ArtCardFacts => ({
   types,
   evolvesFrom,
@@ -113,12 +117,14 @@ test('a strategy guide that keeps naming a card raises it', () => {
 
 // ── featured Pokémon ─────────────────────────────────────────────────────────
 
-test('Charizard ex / Pidgeot ex: the attacker is featured, not the engine that searches for it, nor the basics', () => {
+test('Charizard ex / Pidgeot ex: the attacker leads, the engine that searches for it is the support, never the basics', () => {
   const { rows, facts: f } = charizardDeck()
   const spec = deriveDeckArt({ deckId: 'd1', rows, facts: f })
   // Pidgeot ex has as many copies and a 120 attack, but pays Colorless for it;
-  // Charizard ex's 180+ is paid in the Fire the deck actually plays.
-  assert.deepEqual(spec.featured.map((c) => c.name), ['Charizard ex'])
+  // Charizard ex's 180+ is paid in the Fire the deck actually plays. Pidgeot
+  // ex is an engine, so it never takes the attacker's slot — it is the
+  // support. The one-copy Fezandipiti ex is a tech, not the support.
+  assert.deepEqual(featuredOf(spec), ['Charizard ex', 'Pidgeot ex (support)'])
   assert.deepEqual(spec.types, ['Fire'], 'Tera Charizard is Darkness-typed but the deck plays and pays Fire')
   assert.equal(spec.style, 'power', 'a rule-box Stage 2 hitting for 180+ (225 scaled) is a power deck')
   assert.match(spec.art.box!, /^box-fire-[abc]$/)
@@ -133,7 +139,9 @@ test('two real attackers share the box', () => {
     ['sq', facts(['Colorless'], [['Colorless', '20']], null, 1)],
   ])
   const spec = deriveDeckArt({ deckId: 'm', rows, facts: f })
-  assert.deepEqual(spec.featured.map((c) => c.name), ['Miraidon ex', 'Iron Hands ex'])
+  // The one-copy Squawkabilly ex draws, but a single copy is a tech: no support, the box stays at two.
+  assert.deepEqual(featuredOf(spec), ['Miraidon ex', 'Iron Hands ex'])
+  assert.ok(spec.featured.every((c) => c.role === 'attacker'))
   assert.deepEqual(spec.types, ['Lightning'])
 })
 
@@ -179,9 +187,10 @@ test('an Ability engine with no real attack loses to the attacker even with more
     ['bidoof', facts(['Colorless'], [['Colorless', '20']])],
   ])
   const spec = deriveDeckArt({ deckId: 'rb', rows, facts: f })
-  assert.equal(spec.featured[0].name, 'Raging Bolt ex')
+  assert.deepEqual(featuredOf(spec), ['Raging Bolt ex', 'Bibarel (support)'])
   assert.ok(!spec.featured.some((c) => c.name === 'Bidoof'))
-  // Grass leads on card count, but Lightning and Fighting are what the attacker pays.
+  // Grass leads on card count, but Lightning and Fighting are what the attacker
+  // pays — and the support's Colorless attack adds nothing.
   assert.deepEqual(spec.types, ['Lightning', 'Fighting', 'Grass'])
 })
 
@@ -406,14 +415,16 @@ test("the deck's name names its attackers, in order, and is matched the way play
   assert.equal(titleSpan('Gengar ex', null), null)
 })
 
-test("Hide 'n' Sneak (Dhelmise): Dhelmise first, then a real attacker — never the Dudunsparce that draws", () => {
+test("Hide 'n' Sneak (Dhelmise): Dhelmise first, then a real attacker — the Dudunsparce that draws only as support", () => {
   const { rows, facts: f } = hideNSneak()
   const spec = deriveDeckArt({ deckId: 'hns', deckName: "Hide 'n' Sneak (Dhelmise)", rows, facts: f })
-  assert.deepEqual(spec.featured.map((c) => c.name), ['Dhelmise', 'Banette'])
-  // Unnamed, the draw engine still never takes a slot, however many copies it has.
+  assert.deepEqual(featuredOf(spec), ['Dhelmise', 'Banette', 'Dudunsparce (support)'])
+  // Unnamed, the draw engine still never takes an attacker's slot, however many copies it has.
   const plain = deriveDeckArt({ deckId: 'hns', rows, facts: f })
-  assert.ok(!plain.featured.some((c) => /Dudunsparce|Dunsparce|Fezandipiti|Shuppet/.test(c.name)), plain.featured.map((c) => c.name).join(', '))
-  assert.ok(plain.featured.some((c) => c.name === 'Dhelmise'), 'the 170-damage attacker is on the box')
+  const attackers = plain.featured.filter((c) => c.role === 'attacker')
+  assert.ok(!attackers.some((c) => /Dudunsparce|Dunsparce|Fezandipiti|Shuppet/.test(c.name)), featuredOf(plain).join(', '))
+  assert.ok(attackers.some((c) => c.name === 'Dhelmise'), 'the 170-damage attacker is on the box')
+  assert.ok(!plain.featured.some((c) => /Dunsparce|Shuppet|Fezandipiti/.test(c.name)), 'never a pre-evolution, never the one-copy tech')
 })
 
 test('Gengar ex / Bastiodon: the name puts Bastiodon beside Gengar ex, and in that order', () => {
@@ -434,13 +445,15 @@ test('Gengar ex / Bastiodon: the name puts Bastiodon beside Gengar ex, and in th
     ['munki', factsWith(['Psychic'], [['Psychic,Colorless', '60']], null, [ability('Once during your turn, if this Pokémon has any Darkness Energy attached, you may move up to 3 damage counters …')])],
   ])
   const spec = deriveDeckArt({ deckId: 'gb', deckName: 'Gengar ex / Bastiodon', rows, facts: f })
-  assert.deepEqual(spec.featured.map((c) => c.name), ['Gengar ex', 'Bastiodon'])
+  // Two attackers and the two-copy Munkidori that moves damage: three cards.
+  assert.deepEqual(featuredOf(spec), ['Gengar ex', 'Bastiodon', 'Munkidori (support)'])
   // A Stage 2 160-damage line is a co-star even unnamed and off-colour.
-  assert.deepEqual(deriveDeckArt({ deckId: 'gb', rows, facts: f }).featured.map((c) => c.name), ['Gengar ex', 'Bastiodon'])
-  // A name that mentions a support Pokémon does not put it on the box.
+  assert.deepEqual(featuredOf(deriveDeckArt({ deckId: 'gb', rows, facts: f })), ['Gengar ex', 'Bastiodon', 'Munkidori (support)'])
+  // A name that mentions a support Pokémon puts it on the box as the support —
+  // never in an attacker's slot, so Bastiodon keeps the co-star's.
   const sup = deriveDeckArt({ deckId: 'gb', deckName: 'Gengar ex / Munkidori', rows, facts: f })
-  assert.ok(!sup.featured.some((c) => c.name === 'Munkidori'))
-  assert.equal(sup.featured[0].name, 'Gengar ex')
+  assert.deepEqual(featuredOf(sup), ['Gengar ex', 'Bastiodon', 'Munkidori (support)'])
+  assert.deepEqual(sup.types, spec.types, "the support's attack cost does not colour the box")
 })
 
 test('a name that two prints answer to features the stronger; a pre-evolution is never featured even when named', () => {
@@ -497,6 +510,7 @@ test('a card nobody has looked up is UNKNOWN, never an attacker: an all-support 
   assert.equal(facts.size, 7)
   const spec = deriveDeckArt({ deckId: 'sup', rows, facts })
   assert.equal(spec.featured[0].name, 'Helper 1 ex', 'with no attacker at all, the strongest engine')
+  assert.equal(spec.featured.length, 1, 'and no support beside it: an engine is only support to an attacker')
 })
 
 test('an attacker outside the first batch is looked up and featured, not passed over for the engines', () => {
@@ -519,7 +533,7 @@ test('an attacker outside the first batch is looked up and featured, not passed 
   assert.deepEqual(res.afterFirstBatch, [])
   assert.equal(res.unresolved.length, 0)
   assert.ok(!res.facts.has('tech'), 'the tech was never looked up')
-  assert.deepEqual(deriveDeckArt({ deckId: 't', rows: r2, facts: res.facts }).featured.map((c) => c.name), ['Big Hitter ex'])
+  assert.deepEqual(featuredOf(deriveDeckArt({ deckId: 't', rows: r2, facts: res.facts })), ['Big Hitter ex', 'Helper 1 ex (support)'])
 })
 
 test("a card's own full name beats another card's shortened alias: Zoroark / N's Zoroark ex", () => {
@@ -545,4 +559,144 @@ test("a card's own full name beats another card's shortened alias: Zoroark / N's
   assert.equal(assignTitles(['Zoroark', "N's Zoroark ex"], "N's Zoroark ex").get('Zoroark'), null)
   // ...and an alias still counts where no card is named in full.
   assert.deepEqual(assignTitles(['Hisuian Zoroark', "N's Zoroark ex"], 'Zoroark box').get('Hisuian Zoroark'), { start: 0, len: 7 })
+})
+
+// ── featured Pokémon: the support slot (owner, 2026-12-06) ───────────────────
+
+/** Oricorio ex (me02-018) and Mega Charizard X ex (me02-013), as the catalog prints them. */
+const EXCITED_TURBO = ability(
+  'As often as you like during your turn, if you have any {R} Mega Evolution Pokémon ex in play, you may use this Ability. Attach a Basic {R} Energy card from your hand to 1 of your Benched {R} Pokémon.',
+)
+function megaCharizardX(coStar: boolean) {
+  const rows = [
+    row('Charmander', 4, 'pokemon', 'Basic', 'charmander'),
+    row('Charmeleon', 2, 'pokemon', 'Stage1', 'charmeleon'),
+    row('Mega Charizard X ex', 3, 'pokemon', 'Stage2', 'mcx'),
+    row('Oricorio ex', 2, 'pokemon', 'Basic', 'oricorio'),
+    row('Fezandipiti ex', 1, 'pokemon', 'Basic', 'fez'),
+    row('Fire Energy', 12, 'energy'),
+  ]
+  const f = new Map<string, ArtCardFacts>([
+    ['charmander', factsWith(['Fire'], [['Fire', '20']], null, [ability('If this Pokémon has no Energy attached, it has no Retreat Cost.')])],
+    ['charmeleon', factsWith(['Fire'], [['Fire,Fire', '50']], 'Charmander', [])],
+    ['mcx', factsWith(['Fire'], [['Fire,Fire', '90×', 'Discard any amount of {R} Energy from among your Pokémon, and this attack does 90 damage for each card discarded in this way.']], 'Charmeleon', [])],
+    ['oricorio', factsWith(['Fire'], [['Fire,Fire,Colorless', '110']], null, [EXCITED_TURBO])],
+    ['fez', hideNSneak().facts.get('fez')!],
+  ])
+  if (coStar) {
+    rows.push(row('Ceruledge ex', 2, 'pokemon', 'Stage1', 'ceruledge'), row('Charcadet', 2, 'pokemon', 'Basic', 'charcadet'))
+    f.set('ceruledge', factsWith(['Fire'], [['Fire,Fire,Colorless', '220']], 'Charcadet', []))
+    f.set('charcadet', factsWith(['Fire'], [['Fire', '20']], null, []))
+  }
+  return { rows, facts: f }
+}
+
+test('Oricorio ex is an engine: "as often as you like" is an activated Ability, and 110 is an afterthought', () => {
+  assert.equal(isEngine(megaCharizardX(false).facts.get('oricorio')!), true)
+  const gardevoir = factsWith(['Psychic'], [['Psychic,Psychic,Colorless', '190']], 'Kirlia', [
+    ability('As often as you like during your turn, you may attach a Basic {P} Energy card from your discard pile to 1 of your {P} Pokémon.'),
+  ])
+  assert.equal(isEngine(gardevoir), false, "Gardevoir ex's 190 keeps it an attacker")
+})
+
+test('Mega Charizard X / Oricorio: the attacker, then the support the name names', () => {
+  const { rows, facts: f } = megaCharizardX(false)
+  const spec = deriveDeckArt({ deckId: 'mcx', deckName: 'Mega Charizard X / Oricorio', rows, facts: f })
+  assert.deepEqual(featuredOf(spec), ['Mega Charizard X ex', 'Oricorio ex (support)'])
+  assert.deepEqual(spec.types, ['Fire'])
+  assert.equal(spec.style, 'power')
+})
+
+test('a three-card box: main attacker, co-star attacker, support — in that order', () => {
+  const { rows, facts: f } = megaCharizardX(true)
+  const spec = deriveDeckArt({ deckId: 'mcx3', deckName: 'Mega Charizard X / Oricorio', rows, facts: f })
+  assert.deepEqual(featuredOf(spec), ['Mega Charizard X ex', 'Ceruledge ex', 'Oricorio ex (support)'])
+  assert.deepEqual(spec.featured.map((c) => c.role), ['attacker', 'attacker', 'support'])
+  // Unnamed, Oricorio is still the support: two copies of an engine is an investment.
+  assert.deepEqual(featuredOf(deriveDeckArt({ deckId: 'mcx3', rows, facts: f })), ['Mega Charizard X ex', 'Ceruledge ex', 'Oricorio ex (support)'])
+})
+
+test('a one-copy engine is a tech, not the support — unless the deck is named after it', () => {
+  const { rows, facts: f } = megaCharizardX(true)
+  const one = rows.map((r) => (r.name === 'Oricorio ex' ? { ...r, quantity: 1 } : r))
+  assert.equal(SUPPORT_MIN_COPIES, 2)
+  // Fezandipiti ex is one copy too: no support at all, and the box stays at two.
+  const spec = deriveDeckArt({ deckId: 'mcx1', deckName: 'Mega Charizard X ex', rows: one, facts: f })
+  assert.deepEqual(featuredOf(spec), ['Mega Charizard X ex', 'Ceruledge ex'])
+  // The player naming it is the player saying it matters.
+  const named = deriveDeckArt({ deckId: 'mcx1', deckName: 'Mega Charizard X / Oricorio', rows: one, facts: f })
+  assert.deepEqual(featuredOf(named), ['Mega Charizard X ex', 'Ceruledge ex', 'Oricorio ex (support)'])
+})
+
+test('a support is never another print of a featured attacker', () => {
+  const rows = [
+    row('Riolu', 4, 'pokemon', 'Basic', 'riolu'),
+    row('Mega Lucario ex', 3, 'pokemon', 'Stage1', 'mlucario'),
+    row('Dunsparce', 3, 'pokemon', 'Basic', 'dunsparce'),
+    row('Dudunsparce', 2, 'pokemon', 'Stage1', 'dudunsparce'),
+    row('Dudunsparce ex', 1, 'pokemon', 'Stage1', 'dudunsparce-ex'),
+    row('Fighting Energy', 10, 'energy'),
+  ]
+  const f = new Map<string, ArtCardFacts>([
+    ['mlucario', factsWith(['Fighting'], [['Fighting,Fighting', '270']], 'Riolu', [])],
+    ['riolu', factsWith(['Fighting'], [['Fighting', '20']], null, [])],
+    ['dunsparce', hideNSneak().facts.get('dunsparce')!],
+    ['dudunsparce', hideNSneak().facts.get('dudunsparce')!],
+    ['dudunsparce-ex', factsWith(['Colorless'], [['Colorless,Colorless,Colorless', '180']], 'Dunsparce', [])],
+  ])
+  const spec = deriveDeckArt({ deckId: 'ld', deckName: 'Lucario Dudunsparce', rows, facts: f })
+  assert.deepEqual(featuredOf(spec), ['Mega Lucario ex', 'Dudunsparce ex'], 'not Dudunsparce beside Dudunsparce ex')
+})
+
+test('a candidate that could be the support is looked up before the pick is final', () => {
+  const { rows, facts: all } = megaCharizardX(true)
+  const res = resolveFacts(rows, all, 'Mega Charizard X / Oricorio')
+  assert.equal(res.unresolved.length, 0)
+  assert.deepEqual(
+    featuredOf(deriveDeckArt({ deckId: 'r', deckName: 'Mega Charizard X / Oricorio', rows, facts: res.facts })),
+    ['Mega Charizard X ex', 'Ceruledge ex', 'Oricorio ex (support)'],
+  )
+  // With only the attackers' facts, an unchecked two-copy Pokémon could still
+  // be the support, so the pick is not final until it is looked up.
+  const few = new Map([...all].filter(([k]) => ['mcx', 'charmeleon', 'charmander', 'ceruledge', 'charcadet'].includes(k)))
+  const need = factsStillNeeded({ rows, deckName: 'Mega Charizard X ex', facts: few }).map((c) => c.name)
+  assert.deepEqual(need, ['Oricorio ex'])
+})
+
+test('an engine outside the first batch is looked up even when its line has not been counted yet (PR #449 review)', () => {
+  // A Stage 1 engine's unknown score leaves out its Basics' copies (evolvesFrom
+  // is a fact), so it can look weaker than a known engine until it is fetched.
+  const rows = [
+    row('Big Hitter ex', 4, 'pokemon', 'Basic', 'hitter'),
+    row('Drawer ex', 4, 'pokemon', 'Basic', 'drawer'),
+    row('Filler A', 4, 'pokemon', 'Basic', 'fa'),
+    row('Filler B', 4, 'pokemon', 'Basic', 'fb'),
+    row('Filler C', 4, 'pokemon', 'Basic', 'fc'),
+    row('Filler D', 3, 'pokemon', 'Basic', 'fd'),
+    row('Bidoof', 6, 'pokemon', 'Basic', 'bidoof'),
+    row('Bibarel', 2, 'pokemon', 'Stage1', 'bibarel'),
+    row('Fighting Energy', 10, 'energy'),
+  ]
+  const all = new Map<string, ArtCardFacts>([
+    ['hitter', factsWith(['Fighting'], [['Fighting,Colorless', '230']], null, [])],
+    ['drawer', factsWith(['Colorless'], [['Colorless', '120']], null, [DRAW])],
+    ['fa', factsWith(['Fighting'], [['Fighting', '10']], null, [])],
+    ['fb', factsWith(['Fighting'], [['Fighting', '10']], null, [])],
+    ['fc', factsWith(['Fighting'], [['Fighting', '10']], null, [])],
+    ['fd', factsWith(['Fighting'], [['Fighting', '10']], null, [])],
+    ['bidoof', factsWith(['Colorless'], [['Colorless', '10']], null, [])],
+    ['bibarel', factsWith(['Colorless'], [['Colorless,Colorless', '140']], 'Bidoof', [DRAW])],
+  ])
+  // Bibarel is eighth in the pre-score, and unknown it scores below Drawer ex;
+  // its six Bidoof only count once its facts say it evolves from Bidoof.
+  assert.ok(!rankCandidates(rows, null).slice(0, FACTS_FOR_TOP).some((c) => c.name === 'Bibarel'))
+  const res = resolveFacts(rows, all)
+  assert.equal(res.unresolved.length, 0)
+  assert.ok(res.facts.has('bibarel'), 'the two-copy Stage 1 engine is looked up before the pick is final')
+  assert.deepEqual(
+    featuredOf(deriveDeckArt({ deckId: 'bb', rows, facts: res.facts })),
+    featuredOf(deriveDeckArt({ deckId: 'bb', rows, facts: all })),
+    'the resolved pick is the pick with every fact',
+  )
+  assert.equal(featuredOf(deriveDeckArt({ deckId: 'bb', rows, facts: res.facts })).at(-1), 'Bibarel (support)')
 })
